@@ -16,9 +16,9 @@
 - Keep admin warnings live because they are security/operational messages.
 
 ## Admin-controlled app updates
-- Store the current mandatory release in the single `appUpdates/current` Firestore document.
+- Store the current mandatory release in the single the existing `appSettings/panel` document's `update*` fields Firestore document.
 - Signed-in app sessions attach one document snapshot listener; the Android SDK uses its local cache first and receives live changes without polling.
-- Only active admins may publish or disable an update through Firestore security rules.
+- Only active admins may publish or disable an update through the existing `appSettings/panel` admin-only write rule.
 - Publishing is one document write; do not create per-user update documents or repeatedly poll Firestore.
 - Users are gated only when the published mandatory version code is higher than their installed version. The APK is downloaded from the HTTPS GitHub Release asset URL supplied by the admin.
 - Android's package installer enforces matching signing certificates and asks the user to confirm installation; existing app data remains with an in-place signed update.
