@@ -243,11 +243,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
     }
 
-    val availableCountries = numbers.filter { it.countryCode.isNotBlank() }
-        .distinctBy { it.countryCode }.sortedBy { it.countryCode }
+    // Include every country present in the complete allocated-number list, even when its ISO code is unknown.
+    val availableCountries = numbers.filter { it.country.isNotBlank() || it.countryCode.isNotBlank() }
+        .distinctBy { it.country.trim().lowercase().ifBlank { it.countryCode.uppercase() } }
+        .sortedBy { it.country.ifBlank { it.countryCode } }
     val visibleNumbers = numbers.filter { n ->
         docId(n.number) !in hidden &&
-            (selectedCountry.isBlank() || n.countryCode == selectedCountry) &&
+            (selectedCountry.isBlank() || n.country.equals(selectedCountry, ignoreCase = true) ||
+                n.countryCode.equals(selectedCountry, ignoreCase = true)) &&
             when (filter) {
                 "SMS received" -> n.smsReceived
                 "No SMS yet" -> !n.smsReceived
@@ -365,6 +368,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
                     }
                 }
+                // Floating launcher over the bottom-right of the webpage.
+                Button(
+                    onClick = {
+                        val launchIntent = context.packageManager.getLaunchIntentForPackage("com.realproxy.connect")
+                        if (launchIntent != null) context.startActivity(launchIntent)
+                        else Toast.makeText(context, "Real Proxy app is not installed.", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00A884), contentColor = Color.White),
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                ) { Text("OPEN REAL PROXY", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -397,8 +412,13 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                                 color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             availableCountries.forEach { country ->
                                 DropdownMenuItem(text = {
-                                    Text("${country.countryCode}  ${country.country.ifBlank { country.countryCode }}")
+                                    Text(country.country.ifBlank { country.countryCode })
                                 }, onClick = {
+                                    selectedCountry = country.country.ifBlank { country.countryCode }
+                                    selectedNumber = 0
+                                    filterMenu = false
+                                })
+                            } onClick = {
                                     selectedCountry = country.countryCode
                                     selectedNumber = 0
                                     filterMenu = false
@@ -413,7 +433,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { current?.let { copy(it.number, "Phone number") } }, enabled = current != null,
-                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("COPY", fontSize = 9.sp) }
+                    modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF087F8C), contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF34536B), disabledContentColor = Color(0xFFB8C7D8)),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                    Text("COPY", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 OutlinedButton(onClick = {
                     current?.let { n ->
                         val id = docId(n.number)
@@ -427,20 +452,32 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                             }
                     }
                 }, enabled = current != null && docId(current.number) !in hidden,
-                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                    Icon(Icons.Default.VisibilityOff, null, modifier = Modifier.size(12.dp)); Text("HIDE", fontSize = 9.sp)
+                    modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFFB3261E), contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF59434A), disabledContentColor = Color(0xFFD5C6C8)),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                    Icon(Icons.Default.VisibilityOff, null, modifier = Modifier.size(12.dp))
+                    Text("HIDE", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 OutlinedButton(onClick = { if (visibleNumbers.isNotEmpty()) selectedNumber = (selectedNumber + 1) % visibleNumbers.size },
                     enabled = visibleNumbers.size > 1, modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("NEXT", fontSize = 9.sp) }
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF2456B5),
+                        contentColor = Color.White, disabledContainerColor = Color(0xFF34445E),
+                        disabledContentColor = Color(0xFFB8C7D8)),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                    Text("NEXT", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(otp.ifBlank { "Waiting for OTP..." }, color = if (otp.isBlank()) Color(0xFF9CB4D4) else Color(0xFFFFD36A),
                     fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f), maxLines = 1)
                 OutlinedButton(onClick = { if (otp.isNotBlank()) copy(otp, "OTP") }, enabled = otp.isNotBlank(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFD36A), disabledContentColor = Color(0xFF71809A)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFFFC247),
+                        contentColor = Color(0xFF17243A), disabledContainerColor = Color(0xFF46536A),
+                        disabledContentColor = Color(0xFFB8C2D1)),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp)) {
-                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp)); Text("COPY", fontSize = 9.sp)
+                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp))
+                    Text("COPY OTP", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
             if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
