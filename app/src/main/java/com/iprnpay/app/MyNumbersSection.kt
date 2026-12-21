@@ -1,11 +1,11 @@
 package com.iprnpay.app
 
-import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipData
+import android.content.Context
+import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,18 +34,18 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import android.util.Base64
-import java.util.Locale
 
 private data class IprnNumber(
     val number: String, val country: String, val range: String,
     val allocated: String, val lastSms: String, val smsReceived: Boolean
 )
+private data class SavedNumberFilter(val id: String, val name: String, val query: String, val country: String, val sms: String)
 
 private val numbersNavy = Color(0xFF071A3D)
 private val numbersBlue = Color(0xFF1459B2)
 private val numbersMuted = Color(0xFF71809A)
 private const val NUMBERS_API = "https://panel.phonyva.com/api/v1/"
+private const val NUMBERS_PER_PAGE = 50
 
 private suspend fun fetchNumbersPage(token: String, page: Int): Pair<List<IprnNumber>, Boolean> =
     withContext(Dispatchers.IO) {
@@ -61,7 +61,7 @@ private suspend fun fetchNumbersPage(token: String, page: Int): Pair<List<IprnNu
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("Phonyva API HTTP $code")
             val root = JSONObject(body)
-            if (root.optBoolean("success", true).not()) error(root.optString("message", "Phonyva rejected the request"))
+            if (!root.optBoolean("success", true)) error(root.optString("message", "Phonyva rejected the request"))
             val data = root.optJSONArray("data") ?: org.json.JSONArray()
             val result = buildList {
                 for (i in 0 until data.length()) {
@@ -94,39 +94,48 @@ internal fun MyNumbersSection(uid: String) {
     val scope = rememberCoroutineScope()
     val db = remember { FirebaseFirestore.getInstance() }
     val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
+    val userNumbers = remember(uid) { db.collection("users").document(uid).collection("myNumbersData") }
+    val savedFiltersRef = remember(uid) { db.collection("users").document(uid).collection("myNumbersFilters") }
+
     var token by remember(uid) { mutableStateOf("") }
     var tokenReady by remember(uid) { mutableStateOf(false) }
     var numbers by remember(uid) { mutableStateOf<List<IprnNumber>>(emptyList()) }
     var settings by remember(uid) { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
+    var savedFilters by remember(uid) { mutableStateOf<List<SavedNumberFilter>>(emptyList()) }
     var query by remember(uid) { mutableStateOf(prefs.getString("query", "").orEmpty()) }
     var country by remember(uid) { mutableStateOf(prefs.getString("country", "All countries") ?: "All countries") }
     var smsFilter by remember(uid) { mutableStateOf(prefs.getString("sms", "All numbers") ?: "All numbers") }
     var autoRefresh by remember(uid) { mutableStateOf(prefs.getBoolean("autoRefresh", false)) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var loadedCount by remember { mutableIntStateOf(0) }
+    var page by remember { mutableIntStateOf(0) }
     var showCountries by remember { mutableStateOf(false) }
+    var showSms by remember { mutableStateOf(false) }
+    var showSavedFilters by remember { mutableStateOf(false) }
+    var showSaveFilter by remember { mutableStateOf(false) }
+    var filterName by remember { mutableStateOf("") }
+    var showingHidden by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<IprnNumber?>(null) }
     var noteText by remember { mutableStateOf("") }
-    var listener by remember { mutableStateOf<ListenerRegistration?>(null) }
+    var settingsListener by remember { mutableStateOf<ListenerRegistration?>(null) }
+    var filtersListener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
     fun cacheNumbers(list: List<IprnNumber>) {
         val arr = org.json.JSONArray()
-        list.forEach { n -> arr.put(JSONObject().put("number",n.number).put("country",n.country)
-            .put("range",n.range).put("allocated",n.allocated).put("lastSms",n.lastSms).put("smsReceived",n.smsReceived)) }
+        list.forEach { n -> arr.put(JSONObject().put("number", n.number).put("country", n.country)
+            .put("range", n.range).put("allocated", n.allocated).put("lastSms", n.lastSms).put("smsReceived", n.smsReceived)) }
         prefs.edit().putString("numbers", arr.toString()).apply()
     }
     fun readCache(): List<IprnNumber> = try {
         val arr = org.json.JSONArray(prefs.getString("numbers", "[]"))
         (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { o ->
-            IprnNumber(o.optString("number"),o.optString("country"),o.optString("range"),
-                o.optString("allocated"),o.optString("lastSms"),o.optBoolean("smsReceived"))
+            IprnNumber(o.optString("number"), o.optString("country"), o.optString("range"),
+                o.optString("allocated"), o.optString("lastSms"), o.optBoolean("smsReceived"))
         } }
     } catch (_: Exception) { emptyList() }
 
-    fun numberDoc(number: String) = db.collection("users").document(uid)
-        .collection("myNumbersData").document(android.util.Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP))
+    fun numberDoc(number: String) = userNumbers.document(Base64.encodeToString(
+        number.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
 
     fun refreshNumbers() {
         if (token.isBlank()) { message = "Your Phonyva API token is not connected. Add it from MY BALANCE > ADD API."; return }
@@ -136,15 +145,14 @@ internal fun MyNumbersSection(uid: String) {
         scope.launch {
             try {
                 val all = linkedMapOf<String, IprnNumber>()
-                var page = 1
+                var apiPage = 1
                 var more = true
-                while (more && page <= 500) {
-                    val (batch, hasMore) = fetchNumbersPage(token, page)
+                while (more && apiPage <= 500) {
+                    val (batch, hasMore) = fetchNumbersPage(token, apiPage)
                     batch.forEach { all[it.number] = it }
                     more = hasMore
-                    page++
+                    apiPage++
                     numbers = all.values.toList()
-                    loadedCount = numbers.size
                     cacheNumbers(numbers)
                 }
                 message = "${all.size} numbers loaded."
@@ -170,16 +178,23 @@ internal fun MyNumbersSection(uid: String) {
                         if (token.isNotBlank() && numbers.isEmpty()) refreshNumbers()
                     }.addOnFailureListener { tokenReady = true; message = it.localizedMessage ?: "Could not load API settings." }
             }
-        listener?.remove()
-        listener = db.collection("users").document(uid).collection("myNumbersData")
-            .addSnapshotListener { snap, error ->
-                if (error != null) { message = error.localizedMessage ?: "Settings sync unavailable."; return@addSnapshotListener }
-                if (snap != null) {
-                    settings = snap.documents.associate { d -> d.id to (d.data ?: emptyMap()) }
-                }
-            }
+        settingsListener?.remove()
+        settingsListener = userNumbers.addSnapshotListener { snap, error ->
+            if (error != null) { message = error.localizedMessage ?: "Settings sync unavailable."; return@addSnapshotListener }
+            if (snap != null) settings = snap.documents.associate { d -> d.id to (d.data ?: emptyMap()) }
+        }
+        filtersListener?.remove()
+        filtersListener = savedFiltersRef.addSnapshotListener { snap, error ->
+            if (error != null) { message = error.localizedMessage ?: "Saved filters sync unavailable."; return@addSnapshotListener }
+            if (snap != null) savedFilters = snap.documents.mapNotNull { d ->
+                val data = d.data ?: return@mapNotNull null
+                SavedNumberFilter(d.id, data["name"] as? String ?: return@mapNotNull null,
+                    data["query"] as? String ?: "", data["country"] as? String ?: "All countries",
+                    data["sms"] as? String ?: "All numbers")
+            }.sortedBy { it.name.lowercase() }
+        }
     }
-    DisposableEffect(uid) { onDispose { listener?.remove(); listener = null } }
+    DisposableEffect(uid) { onDispose { settingsListener?.remove(); filtersListener?.remove(); settingsListener = null; filtersListener = null } }
 
     LaunchedEffect(autoRefresh, tokenReady, token) {
         if (autoRefresh && tokenReady && token.isNotBlank()) {
@@ -187,29 +202,31 @@ internal fun MyNumbersSection(uid: String) {
         }
     }
     LaunchedEffect(query, country, smsFilter) {
-        prefs.edit().putString("query", query).putString("country", country)
-            .putString("sms", smsFilter).apply()
+        prefs.edit().putString("query", query).putString("country", country).putString("sms", smsFilter).apply()
+        page = 0
     }
 
     val countries = listOf("All countries") + numbers.map { it.country }.distinct().sorted()
-    val visible = numbers.filter { n ->
-        val s = settings[numberDoc(n.number).id]?.get("hidden") == true
+    val filtered = numbers.filter { n ->
+        val hidden = settings[numberDoc(n.number).id]?.get("hidden") == true
         val identified = settings[numberDoc(n.number).id]?.get("identified") == true
         val matchesQuery = query.isBlank() || n.number.contains(query, true) || n.country.contains(query, true)
         val matchesCountry = country == "All countries" || n.country == country
         val matchesSms = when (smsFilter) {
             "SMS received" -> n.smsReceived
             "No SMS yet" -> !n.smsReceived
-            "Hidden numbers" -> s
             "Identified" -> identified
-            else -> !s
+            else -> true
         }
-        matchesQuery && matchesCountry && matchesSms
+        matchesQuery && matchesCountry && matchesSms && (hidden == showingHidden)
     }
+    val pageCount = maxOf(1, (filtered.size + NUMBERS_PER_PAGE - 1) / NUMBERS_PER_PAGE)
+    val safePage = page.coerceIn(0, pageCount - 1)
+    val pageItems = filtered.drop(safePage * NUMBERS_PER_PAGE).take(NUMBERS_PER_PAGE)
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
-        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("MY NUMBERS", color = numbersNavy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
@@ -219,75 +236,135 @@ internal fun MyNumbersSection(uid: String) {
         }
         OutlinedTextField(query, { query = it }, label = { Text("Search number or country") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showCountries = true }, modifier = Modifier.weight(1f)) {
-                Text(if (country == "All countries") "COUNTRY" else country, maxLines = 1, fontSize = 10.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { showCountries = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+                Text(if (country == "All countries") "COUNTRY" else country, maxLines = 1, fontSize = 9.sp)
             }
-            var showSms by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { showSms = true }) { Text(smsFilter.uppercase(), fontSize = 9.sp) }
+                OutlinedButton(onClick = { showSms = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+                    Text(smsFilter.uppercase(), fontSize = 9.sp)
+                }
                 DropdownMenu(expanded = showSms, onDismissRequest = { showSms = false }) {
-                    listOf("All numbers","SMS received","No SMS yet","Hidden numbers","Identified").forEach { option ->
+                    listOf("All numbers", "SMS received", "No SMS yet", "Identified").forEach { option ->
                         DropdownMenuItem(text = { Text(option) }, onClick = { smsFilter = option; showSms = false })
                     }
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(autoRefresh, { autoRefresh = it; prefs.edit().putBoolean("autoRefresh",it).apply() })
-                Text("Auto refresh (5 min)", fontSize = 10.sp, color = numbersNavy)
-            }
-            TextButton(onClick = { refreshNumbers() }, enabled = !loading && token.isNotBlank()) {
-                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
-                Text("REFRESH", fontSize = 10.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showSaveFilter = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("SAVE FILTER", fontSize = 9.sp) }
+            TextButton(onClick = { showSavedFilters = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("SAVED", fontSize = 9.sp) }
+            TextButton(onClick = { showingHidden = !showingHidden; page = 0 }, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                Text(if (showingHidden) "← NORMAL NUMBERS" else "HIDDEN NUMBERS", fontSize = 9.sp)
             }
         }
-        if (!tokenReady) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(autoRefresh, { autoRefresh = it; prefs.edit().putBoolean("autoRefresh", it).apply() },
+                    modifier = Modifier.size(30.dp))
+                Text("Auto refresh (5 min)", fontSize = 10.sp, color = numbersNavy)
+            }
+            TextButton(onClick = { refreshNumbers() }, enabled = !loading && token.isNotBlank(),
+                contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp))
+                Text("REFRESH", fontSize = 9.sp)
+            }
+        }
+        if (!tokenReady || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message, color = numbersMuted, fontSize = 10.sp)
-        Text("${visible.size} matching numbers", color = numbersBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(visible, key = { it.number }) { n ->
+        Text("${if (showingHidden) "Hidden" else "Normal"} • ${filtered.size} matching • Page ${safePage + 1}/$pageCount",
+            color = numbersBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(pageItems, key = { it.number }) { n ->
                 val docId = numberDoc(n.number).id
                 val state = settings[docId].orEmpty()
                 val hidden = state["hidden"] == true
                 val identified = state["identified"] == true
                 val note = state["note"] as? String ?: ""
-                Column(Modifier.fillMaxWidth().background(Color(0xFF102D5B), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFB7D5FF), RoundedCornerShape(14.dp)).padding(11.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth().background(Color(0xFF102D5B), RoundedCornerShape(13.dp))
+                    .border(1.dp, Color(0xFFB7D5FF), RoundedCornerShape(13.dp)).padding(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(n.number, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                        if (identified) Text("✓", color = Color(0xFF7DFFB0), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                         IconButton(onClick = {
                             val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clip.setPrimaryClip(ClipData.newPlainText("Phone number", n.number))
                             message = "Number copied."
-                        }) { Icon(Icons.Default.ContentCopy, "Copy number", tint = Color.White) }
+                        }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, "Copy number", tint = Color.White) }
                     }
                     Text("${n.country} • Range: ${n.range}", color = Color(0xFFD7E6FF), fontSize = 10.sp)
-                    Text("Allocated: ${n.allocated.replace("T"," ").substringBefore(".")}  •  Last SMS: ${n.lastSms.replace("T"," ").substringBefore(".")}", color = Color(0xFFD7E6FF), fontSize = 9.sp)
+                    Text("Allocated: ${n.allocated.replace("T", " ").substringBefore(".")} • Last SMS: ${n.lastSms.replace("T", " ").substringBefore(".")}",
+                        color = Color(0xFFD7E6FF), fontSize = 9.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(identified, { checked ->
+                        Checkbox(checked = identified, onCheckedChange = { checked ->
                             numberDoc(n.number).set(mapOf("identified" to checked, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                        })
+                                .addOnFailureListener { message = it.localizedMessage ?: "Could not save identification." }
+                        }, modifier = Modifier.size(30.dp))
                         Text("Identified", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
                         TextButton(onClick = {
                             numberDoc(n.number).set(mapOf("hidden" to !hidden, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                        }) { Text(if (hidden) "UNHIDE" else "HIDE", color = Color(0xFFFFD77A), fontSize = 10.sp) }
+                                .addOnFailureListener { message = it.localizedMessage ?: "Could not update hidden status." }
+                        }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text(if (hidden) "RESTORE" else "HIDE", color = Color(0xFFFFD77A), fontSize = 10.sp)
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (note.isBlank()) "No personal note" else note, color = Color(0xFFFFD77A), fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { noteTarget = n; noteText = note }) { Text(if (note.isBlank()) "ADD NOTE" else "EDIT NOTE", color = Color.White, fontSize = 10.sp) }
+                        Text(if (note.isBlank()) "No personal note" else note, color = Color(0xFFFFD77A), fontSize = 10.sp,
+                            maxLines = 2, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { noteTarget = n; noteText = note }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text(if (note.isBlank()) "ADD NOTE" else "EDIT NOTE", color = Color.White, fontSize = 9.sp)
+                        }
                     }
                 }
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { page = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0) { Text("PREV") }
+            Text("Showing ${if (filtered.isEmpty()) 0 else safePage * NUMBERS_PER_PAGE + 1}-${minOf((safePage + 1) * NUMBERS_PER_PAGE, filtered.size)} of ${filtered.size}",
+                color = numbersMuted, fontSize = 9.sp)
+            TextButton(onClick = { page = (safePage + 1).coerceAtMost(pageCount - 1) }, enabled = safePage < pageCount - 1) { Text("NEXT") }
+        }
     }
+
     if (showCountries) AlertDialog(onDismissRequest = { showCountries = false }, title = { Text("Filter by country") },
         text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(countries) { c ->
             TextButton(onClick = { country = c; showCountries = false }, modifier = Modifier.fillMaxWidth()) { Text(c) }
         } } }, confirmButton = { TextButton(onClick = { showCountries = false }) { Text("CLOSE") } })
+
+    if (showSaveFilter) AlertDialog(onDismissRequest = { showSaveFilter = false }, title = { Text("Save current filter") },
+        text = { OutlinedTextField(filterName, { filterName = it }, label = { Text("Filter name") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = {
+            val name = filterName.trim()
+            if (name.isBlank()) message = "Enter a name for this filter."
+            else {
+                val id = Base64.encodeToString(name.lowercase().toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+                savedFiltersRef.document(id).set(mapOf("name" to name, "query" to query, "country" to country,
+                    "sms" to smsFilter, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                    .addOnSuccessListener { message = "Filter saved to Firebase."; showSaveFilter = false; filterName = "" }
+                    .addOnFailureListener { message = it.localizedMessage ?: "Could not save filter." }
+            }
+        }) { Text("SAVE") } }, dismissButton = { TextButton(onClick = { showSaveFilter = false }) { Text("CANCEL") } })
+
+    if (showSavedFilters) AlertDialog(onDismissRequest = { showSavedFilters = false }, title = { Text("Saved filters") },
+        text = {
+            if (savedFilters.isEmpty()) Text("No saved filters yet.")
+            else LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(savedFilters, key = { it.id }) { saved ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            query = saved.query; country = saved.country; smsFilter = saved.sms
+                            showingHidden = false; page = 0; showSavedFilters = false
+                        }, modifier = Modifier.weight(1f)) { Text(saved.name) }
+                        TextButton(onClick = {
+                            savedFiltersRef.document(saved.id).delete()
+                                .addOnFailureListener { message = it.localizedMessage ?: "Could not delete saved filter." }
+                        }) { Text("DELETE") }
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { showSavedFilters = false }) { Text("CLOSE") } })
+
     noteTarget?.let { target ->
         AlertDialog(onDismissRequest = { noteTarget = null }, title = { Text("Note for ${target.number}") },
             text = { OutlinedTextField(noteText, { noteText = it }, label = { Text("Personal note") }, minLines = 3) },
@@ -296,12 +373,14 @@ internal fun MyNumbersSection(uid: String) {
                 val update = if (value.isBlank()) mapOf("note" to FieldValue.delete(), "updatedAt" to FieldValue.serverTimestamp())
                     else mapOf("note" to value, "updatedAt" to FieldValue.serverTimestamp())
                 numberDoc(target.number).set(update, SetOptions.merge())
-                noteTarget = null
+                    .addOnSuccessListener { message = "Note saved to Firebase."; noteTarget = null }
+                    .addOnFailureListener { message = it.localizedMessage ?: "Could not save note." }
             }) { Text("SAVE") } },
             dismissButton = { Row {
                 if (settings[numberDoc(target.number).id]?.get("note") != null) TextButton(onClick = {
                     numberDoc(target.number).update("note", FieldValue.delete(), "updatedAt", FieldValue.serverTimestamp())
-                    noteTarget = null
+                        .addOnSuccessListener { message = "Note deleted."; noteTarget = null }
+                        .addOnFailureListener { message = it.localizedMessage ?: "Could not delete note." }
                 }) { Text("DELETE") }
                 TextButton(onClick = { noteTarget = null }) { Text("CANCEL") }
             } })
