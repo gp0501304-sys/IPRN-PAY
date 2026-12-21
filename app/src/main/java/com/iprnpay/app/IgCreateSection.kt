@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -52,7 +53,7 @@ private const val IG_CREATE_MAX_TABS = 10
 private const val IG_API_BASE = "https://panel.phonyva.com/api/v1/"
 
 private data class IgNumber(
-    val number: String, val country: String, val smsReceived: Boolean
+    val number: String, val country: String, val countryCode: String, val smsReceived: Boolean
 )
 
 private suspend fun igGet(token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
@@ -70,6 +71,22 @@ private suspend fun igGet(token: String, path: String): JSONObject = withContext
         if (code !in 200..299) error("Phonyva API HTTP $code")
         JSONObject(body)
     } finally { connection.disconnect() }
+}
+
+private fun igCountryIso(country: String): String {
+    val name = country.trim().lowercase()
+    val codes = mapOf(
+        "sudan" to "SD", "senegal" to "SN", "united states" to "US", "usa" to "US",
+        "canada" to "CA", "united kingdom" to "GB", "uk" to "GB", "india" to "IN",
+        "pakistan" to "PK", "bangladesh" to "BD", "indonesia" to "ID", "philippines" to "PH",
+        "vietnam" to "VN", "germany" to "DE", "france" to "FR", "spain" to "ES",
+        "italy" to "IT", "netherlands" to "NL", "australia" to "AU", "brazil" to "BR",
+        "mexico" to "MX", "nigeria" to "NG", "south africa" to "ZA", "thailand" to "TH",
+        "malaysia" to "MY", "turkey" to "TR", "ukraine" to "UA", "russia" to "RU",
+        "sweden" to "SE", "ghana" to "GH", "egypt" to "EG", "morocco" to "MA",
+        "kenya" to "KE", "cameroon" to "CM", "ivory coast" to "CI", "cote d'ivoire" to "CI"
+    )
+    return codes[name] ?: ""
 }
 
 private fun igDialCode(number: String, country: String): String {
@@ -138,8 +155,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                             item.optString(k).takeIf { it.isNotBlank() && it != "null" }
                         }.orEmpty()
                         val number = field("number", "phone_number", "phone", "mobile", "msisdn")
-                        if (number.isNotBlank()) all.add(IgNumber(number,
-                            field("country", "country_name", "countryName", "country_code").ifBlank { "Unknown country" },
+                        val country = field("country", "country_name", "countryName")
+                        val rawCode = field("country_code", "countryCode", "iso2", "country_iso", "country_iso2")
+                        val code = rawCode.filter { it.isLetter() }.take(2).uppercase()
+                            .ifBlank { igCountryIso(country) }
+                        if (number.isNotBlank()) all.add(IgNumber(number, country, code,
                             field("last_sms_at", "lastSmsAt", "last_sms", "lastSms").isNotBlank()))
                     }
                     val meta = root.optJSONObject("pagination") ?: root.optJSONObject("meta")
@@ -150,7 +170,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 }
                 numbers = all.distinctBy { it.number }
                 val cache = org.json.JSONArray()
-                numbers.forEach { cache.put(JSONObject().put("number", it.number).put("country", it.country).put("smsReceived", it.smsReceived)) }
+                numbers.forEach { cache.put(JSONObject().put("number", it.number).put("country", it.country).put("countryCode", it.countryCode).put("smsReceived", it.smsReceived)) }
                 prefs.edit().putString("numbers", cache.toString()).apply()
                 if (selectedNumber >= numbers.size) selectedNumber = 0
                 apiMessage = if (numbers.isEmpty()) "No allotted numbers found." else ""
@@ -164,7 +184,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         try {
             val cache = org.json.JSONArray(prefs.getString("numbers", "[]"))
             numbers = (0 until cache.length()).mapNotNull { i -> cache.optJSONObject(i)?.let {
-                IgNumber(it.optString("number"), it.optString("country", "Unknown country"), it.optBoolean("smsReceived"))
+                IgNumber(it.optString("number"), it.optString("country"), it.optString("countryCode"), it.optBoolean("smsReceived"))
             } }
         } catch (_: Exception) { }
         db.collection("privateClientApiConfigs").document(uid).get()
@@ -189,10 +209,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     }
 
     val visibleNumbers = numbers.filter { n ->
-        val isHidden = docId(n.number) in hidden
-        when (filter) {
-            "Normal numbers" -> !isHidden
-            "Hidden numbers" -> isHidden
+        docId(n.number) !in hidden && when (filter) {
             "SMS received" -> n.smsReceived
             "No SMS yet" -> !n.smsReceived
             else -> true
@@ -225,7 +242,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(
+        Brush.verticalGradient(listOf(Color(0xFF061B43), Color(0xFF124A82), Color(0xFF071A3D)))
+    )) {
         Row(
             Modifier.fillMaxWidth().background(Color(0xFF071A3D))
                 .horizontalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 5.dp),
@@ -286,11 +305,13 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
         }
 
-        Column(Modifier.fillMaxWidth().background(Color(0xFFF3F6FC)).padding(horizontal = 10.dp, vertical = 7.dp),
+        Column(Modifier.fillMaxWidth().background(
+            Brush.verticalGradient(listOf(Color(0xFFEAF3FF), Color(0xFFD6E8FF)))
+        ).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(current?.let { "${it.country}  ${igDialCode(it.number, it.country)}" } ?: "No number available",
-                    color = Color(0xFF304765), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                Text(current?.countryCode.orEmpty(), color = Color(0xFF1459B2), fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f), maxLines = 1)
                 Box {
                     Surface(onClick = { filterMenu = true }, color = Color(0xFFE2EAF7), shape = RoundedCornerShape(9.dp)) {
@@ -300,7 +321,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         }
                     }
                     DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
-                        listOf("All numbers", "Normal numbers", "Hidden numbers", "SMS received", "No SMS yet").forEach { option ->
+                        listOf("All numbers", "SMS received", "No SMS yet").forEach { option ->
                             DropdownMenuItem(text = { Text(option) }, onClick = {
                                 filter = option; selectedNumber = 0; filterMenu = false
                             })
@@ -308,7 +329,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     }
                 }
             }
-            Text(current?.number ?: "No matching number", color = Color(0xFF071A3D), fontSize = 25.sp,
+            Text(current?.let { (if (it.countryCode.isNotBlank()) "${it.countryCode} " else "") + it.number } ?: "No matching number", color = Color(0xFF071A3D), fontSize = 25.sp,
                 fontWeight = FontWeight.ExtraBold, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { current?.let { copy(it.number, "Phone number") } }, enabled = current != null,
@@ -317,10 +338,13 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     current?.let { n ->
                         val id = docId(n.number)
                         hidden = hidden + id
+                        selectedNumber = 0
                         db.collection("users").document(uid).collection("myNumbersData").document(id)
                             .set(mapOf("hidden" to true, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                            .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not hide number." }
-                        if (selectedNumber >= visibleNumbers.size - 1) selectedNumber = 0
+                            .addOnFailureListener {
+                                hidden = hidden - id
+                                apiMessage = it.localizedMessage ?: "Could not hide number."
+                            }
                     }
                 }, enabled = current != null && docId(current.number) !in hidden,
                     modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
