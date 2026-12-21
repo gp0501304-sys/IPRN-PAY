@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -218,16 +219,16 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
             } else {
                 busy = true
                 notice = ""
-                db.collection("appUpdates").document("current").set(mapOf(
-                    "versionCode" to code,
-                    "versionName" to versionName.trim(),
-                    "apkUrl" to apkUrl.trim(),
-                    "releaseNotes" to notes.trim(),
-                    "mandatory" to true,
-                    "enabled" to true,
-                    "publishedBy" to currentUid,
-                    "publishedAt" to FieldValue.serverTimestamp()
-                )).addOnSuccessListener {
+                db.collection("appSettings").document("panel").set(mapOf(
+                    "updateVersionCode" to code,
+                    "updateVersionName" to versionName.trim(),
+                    "updateApkUrl" to apkUrl.trim(),
+                    "updateReleaseNotes" to notes.trim(),
+                    "updateMandatory" to true,
+                    "updateEnabled" to true,
+                    "updatePublishedBy" to currentUid,
+                    "updatePublishedAt" to FieldValue.serverTimestamp()
+                ), SetOptions.merge()).addOnSuccessListener {
                     busy = false
                     notice = "Mandatory update sent. User apps will enforce version ${versionName.trim()}."
                 }.addOnFailureListener { error ->
@@ -241,7 +242,7 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
         }
         OutlinedButton(onClick = {
             busy = true
-            db.collection("appUpdates").document("current").update("enabled", false)
+            db.collection("appSettings").document("panel").update("updateEnabled", false)
                 .addOnSuccessListener { busy = false; notice = "Mandatory update disabled." }
                 .addOnFailureListener { busy = false; notice = it.localizedMessage ?: "Could not disable the update." }
         }, enabled = !busy && currentUpdate?.enabled == true, modifier = Modifier.fillMaxWidth()) {
