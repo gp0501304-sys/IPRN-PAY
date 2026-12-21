@@ -552,31 +552,36 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
     }
 
     Box(modifier.background(Color.White)) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadsImagesAutomatically = true
-                    settings.useWideViewPort = desktopMode
-                    settings.loadWithOverviewMode = desktopMode
-                    settings.setSupportZoom(true)
-                    settings.builtInZoomControls = true
-                    settings.displayZoomControls = false
-                    settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
-                    webViewClient = WebViewClient()
-                    loadUrl(currentUrl)
-                    webViewRef = this
-                }
-            },
-            update = { view ->
-                view.settings.useWideViewPort = desktopMode
-                view.settings.loadWithOverviewMode = desktopMode
-                view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
-                if (view.url != currentUrl) view.loadUrl(currentUrl)
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        key(desktopMode) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        // A wide layout viewport is required for sites that omit a viewport meta tag.
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = desktopMode
+                        settings.setSupportZoom(true)
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.textZoom = 100
+                        settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+                        webViewClient = WebViewClient()
+                        webViewRef = this
+                        loadUrl(currentUrl)
+                    }
+                },
+                update = { view ->
+                    view.settings.useWideViewPort = true
+                    view.settings.loadWithOverviewMode = desktopMode
+                    view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+                    view.settings.textZoom = 100
+                    if (view.url != currentUrl) view.loadUrl(currentUrl)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (isAdmin) {
             FilledTonalIconButton(
