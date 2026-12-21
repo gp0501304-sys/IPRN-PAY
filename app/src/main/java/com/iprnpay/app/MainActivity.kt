@@ -43,6 +43,9 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.DocumentSnapshot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Navy = Color(0xFF071A3D)
 private val DeepBlue = Color(0xFF0A2858)
@@ -420,6 +423,9 @@ private fun DashboardScreen(
                 PanelScreen(isAdmin = isAdmin, uid = currentUid, modifier = Modifier.fillMaxSize())
             } else {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (selectedTab == 0 || selectedTab == 3 || selectedTab == 4) {
+                        PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                    }
                     if (isAdmin && selectedTab == 5) {
                         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                             Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -1053,4 +1059,192 @@ private fun GoldBlueButton(label: String, icon: androidx.compose.ui.graphics.vec
 @Composable
 private fun NoticeCard(text: String) {
     Surface(color = Color(0xFFEAF1FC), shape = RoundedCornerShape(13.dp)) { Text(text, color = Navy, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(12.dp)) }
+}
+
+
+private const val PHONYVA_API_BASE = "https://panel.phonyva.com/api/v1/"
+
+private suspend fun phonyvaApiGet(token: String, path: String): org.json.JSONObject =
+    withContext(Dispatchers.IO) {
+        val connection = (java.net.URL(PHONYVA_API_BASE + path).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = connection.responseCode
+            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("Phonyva API HTTP $code")
+            org.json.JSONObject(body)
+        } finally { connection.disconnect() }
+    }
+
+@Composable
+private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
+    val scope = rememberCoroutineScope()
+    var token by remember(uid) { mutableStateOf("") }
+    var loaded by remember(uid) { mutableStateOf(false) }
+    var showAddApi by remember { mutableStateOf(false) }
+    var tokenInput by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var balanceRows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var records by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var fetchedTab by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(uid) {
+        db.collection("privateClientApiConfigs").document(uid).get()
+            .addOnSuccessListener { doc ->
+                token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
+                loaded = true
+            }
+            .addOnFailureListener {
+                loaded = true
+                message = it.localizedMessage ?: "Could not load saved API configuration."
+            }
+    }
+
+    fun connectApi(value: String) {
+        if (value.isBlank()) { message = "Enter your Phonyva API token."; return }
+        busy = true
+        message = "Testing one token against Balance, Numbers and Messages…"
+        scope.launch {
+            try {
+                val balance = phonyvaApiGet(value, "balance")
+                val numbers = phonyvaApiGet(value, "numbers?limit=1")
+                val sms = phonyvaApiGet(value, "sms?limit=1")
+                if (balance.optJSONArray("data") == null || numbers.optJSONArray("data") == null || sms.optJSONArray("data") == null) {
+                    throw IllegalStateException("Unexpected response format from one of the Phonyva endpoints.")
+                }
+                db.collection("privateClientApiConfigs").document(uid).set(mapOf(
+                    "token" to value, "enabled" to true, "provider" to "phonyva",
+                    "baseUrl" to PHONYVA_API_BASE, "updatedAt" to FieldValue.serverTimestamp()
+                )).addOnSuccessListener {
+                    token = value; busy = false; showAddApi = false; tokenInput = ""
+                    fetchedTab = -1
+                    message = "Phonyva API connected. One token is active for all three sections."
+                }.addOnFailureListener { error ->
+                    busy = false; message = error.localizedMessage ?: "Could not save API configuration."
+                }
+            } catch (error: Exception) {
+                busy = false
+                message = error.localizedMessage ?: "API connection failed. Check the token."
+            }
+        }
+    }
+
+    fun refreshCurrent() {
+        if (token.isBlank()) { message = "Add your Phonyva API token from the ME tab first."; return }
+        busy = true
+        message = when (selectedTab) { 0 -> "Fetching live balance…"; 3 -> "Fetching your numbers…"; else -> "Fetching your messages…" }
+        scope.launch {
+            try {
+                if (selectedTab == 0) {
+                    val json = phonyvaApiGet(token, "balance")
+                    val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                    val parsed = mutableListOf<Pair<String, String>>()
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val currency = item.optString("currency", "UNKNOWN").uppercase()
+                        if (currency != "USD" && currency != "INR") continue
+                        val available = item.optDouble("available", item.optString("available").toDoubleOrNull() ?: 0.0)
+                        val processing = item.optDouble("processing", item.optString("processing").toDoubleOrNull() ?: 0.0)
+                        val symbol = if (currency == "INR") "₹" else "$"
+                        parsed.add(currency to (symbol + String.format(java.util.Locale.US, "%.2f", available + processing) +
+                            "  •  Available " + String.format(java.util.Locale.US, "%.2f", available) +
+                            "  •  Processing " + String.format(java.util.Locale.US, "%.2f", processing)))
+                    }
+                    balanceRows = parsed
+                    message = if (parsed.isEmpty()) "Connected, but no USD or INR balance was returned." else "Balance updated from Phonyva."
+                } else {
+                    val endpoint = if (selectedTab == 3) "numbers?limit=50" else "sms?limit=50"
+                    val json = phonyvaApiGet(token, endpoint)
+                    val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                    val parsed = mutableListOf<Pair<String, String>>()
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        fun field(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
+                            item.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                        }.orEmpty()
+                        val title = if (selectedTab == 3)
+                            field("number", "phone_number", "phone", "mobile", "msisdn").ifBlank { "Number record ${i + 1}" }
+                        else field("sender", "from", "number", "phone").ifBlank { "Message ${i + 1}" }
+                        val detail = if (selectedTab == 3)
+                            listOf(field("country", "country_name"), field("service", "name"), field("status")).filter { it.isNotBlank() }.joinToString(" • ")
+                        else listOf(field("message", "body", "text", "content"), field("created_at", "date", "received_at")).filter { it.isNotBlank() }.joinToString(" • ")
+                        parsed.add(title to detail)
+                    }
+                    records = parsed
+                    message = if (parsed.isEmpty()) "No records returned by Phonyva." else "${parsed.size} records loaded from Phonyva."
+                }
+                fetchedTab = selectedTab
+            } catch (error: Exception) {
+                message = error.localizedMessage ?: "Could not fetch data from Phonyva."
+            } finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(uid, selectedTab, loaded, token) {
+        if (loaded && token.isNotBlank() && fetchedTab != selectedTab && selectedTab in listOf(0, 3, 4)) refreshCurrent()
+    }
+
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
+        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(15.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (selectedTab == 0) {
+            Text("API BALANCE", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            if (!loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (token.isBlank()) Text("Connect your Phonyva API to view your live balance.", color = Muted, fontSize = 12.sp)
+            else if (balanceRows.isEmpty()) Text(if (busy) "Fetching live balance…" else "Balance will appear here after refresh.", color = Muted, fontSize = 12.sp)
+            else balanceRows.forEach { row ->
+                Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue)), RoundedCornerShape(16.dp)).padding(16.dp)) {
+                    Text(row.first, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(row.second.substringBefore("  •"), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(row.second.substringAfter("  •", ""), color = Color(0xFFD9E6FF), fontSize = 9.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showAddApi = true }) {
+                    Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                    Text(if (token.isBlank()) "ADD API" else "CHANGE API", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { fetchedTab = -1; refreshCurrent() }, enabled = token.isNotBlank() && !busy) {
+                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp)); Text("REFRESH", fontSize = 10.sp)
+                }
+            }
+        } else {
+            Text(if (selectedTab == 3) "MY NUMBERS" else "MY MESSAGES", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            if (token.isBlank() && loaded) Text("Connect your Phonyva API in the ME tab to load this section.", color = Muted, fontSize = 12.sp)
+            else if (busy && records.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (records.isEmpty()) Text("No records loaded yet.", color = Muted, fontSize = 12.sp)
+            else records.forEach { item ->
+                Column(Modifier.fillMaxWidth().background(Color(0xFFF2F6FC), RoundedCornerShape(12.dp)).padding(11.dp)) {
+                    Text(item.first, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (item.second.isNotBlank()) Text(item.second, color = Muted, fontSize = 10.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { fetchedTab = -1; refreshCurrent() }, enabled = token.isNotBlank() && !busy) {
+                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp)); Text("REFRESH")
+                }
+            }
+        }
+        if (message.isNotBlank()) Text(message, color = if (message.contains("failed", true) || message.contains("could not", true) || message.contains("error", true)) Color(0xFFB3261E) else Muted, fontSize = 10.sp)
+    }
+
+    if (showAddApi) AlertDialog(
+        onDismissRequest = { if (!busy) showAddApi = false },
+        title = { Text("CONNECT PHONYVA API") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("One token is tested against Balance, Numbers and Messages.", color = Muted, fontSize = 12.sp)
+            OutlinedTextField(value = tokenInput, onValueChange = { tokenInput = it }, label = { Text("Phonyva API token") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        } },
+        confirmButton = { TextButton(onClick = { connectApi(tokenInput.trim()) }, enabled = !busy) { Text(if (busy) "TESTING…" else "TEST & SAVE") } },
+        dismissButton = { TextButton(onClick = { showAddApi = false }, enabled = !busy) { Text("CANCEL") } }
+    )
 }
