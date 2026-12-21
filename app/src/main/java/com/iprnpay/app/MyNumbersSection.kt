@@ -208,8 +208,22 @@ internal fun MyNumbersSection(uid: String) {
         page = 0
     }
 
-    val countries = listOf("All countries") + numbers.map { it.country }.distinct().sorted()
-    val filtered = numbers.filter { n ->
+    // Include hidden Firebase records even if the current Phonyva API page/cache omits them.
+    // Older records may not contain a number field, so recover it from the shared Base64 document ID.
+    val hiddenRecords = settings.mapNotNull { (id, state) ->
+        if (state["hidden"] != true) return@mapNotNull null
+        val number = (state["number"] as? String)?.takeIf { it.isNotBlank() }
+            ?: runCatching { String(Base64.decode(id, Base64.URL_SAFE), Charsets.UTF_8) }.getOrNull().orEmpty()
+        if (number.isBlank()) return@mapNotNull null
+        numbers.firstOrNull { it.number == number } ?: IprnNumber(
+            number, state["country"] as? String ?: "Unknown country",
+            state["range"] as? String ?: "—", state["allocated"] as? String ?: "—",
+            state["lastSms"] as? String ?: "No SMS received yet", state["smsReceived"] as? Boolean ?: false
+        )
+    }
+    val combinedNumbers = (numbers + hiddenRecords).distinctBy { it.number }
+    val countries = listOf("All countries") + combinedNumbers.map { it.country }.distinct().sorted()
+    val filtered = combinedNumbers.filter { n ->
         val hidden = settings[numberDoc(n.number).id]?.get("hidden") == true
         val docId = numberDoc(n.number).id
         val identified = identifiedOverrides[docId] ?: (settings[docId]?.get("identified") == true || prefs.getBoolean("identified_$docId", false))
@@ -239,7 +253,7 @@ internal fun MyNumbersSection(uid: String) {
                 Text("MY NUMBERS", color = numbersNavy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 Text("YOUR PHONYVA ALLOCATIONS", color = numbersMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            Text("${numbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("${combinedNumbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(
@@ -330,7 +344,7 @@ internal fun MyNumbersSection(uid: String) {
                             val nextHidden = !hidden
                             settings = settings + (docId to (state + ("hidden" to nextHidden)))
                             message = if (nextHidden) "Number moved to Hidden Numbers." else "Number restored to Normal Numbers."
-                            numberDoc(n.number).set(mapOf("hidden" to nextHidden, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                            numberDoc(n.number).set(mapOf("number" to n.number, "country" to n.country, "range" to n.range, "allocated" to n.allocated, "lastSms" to n.lastSms, "smsReceived" to n.smsReceived, "hidden" to nextHidden, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
                                 .addOnFailureListener {
                                     settings = settings + (docId to state)
                                     message = it.localizedMessage ?: "Could not update hidden status."
