@@ -124,7 +124,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
         }
         if (selected != null || (!isAdmin && admin != null && expanded)) {
             val peer = selected ?: admin
-            if (peer != null) PrivateChatConversation(uid, peer, if (isAdmin) "ADMIN" else "YOU")
+            if (peer != null) PrivateChatConversation(uid, peer, if (isAdmin) "ADMIN" else "YOU") { if (isAdmin) selected = null else expanded = false }
         } else if (!isAdmin) {
             Button(
                 onClick = { expanded = true },
@@ -169,7 +169,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
 }
 
 @Composable
-private fun PrivateChatConversation(currentUid: String, peer: ChatClient, currentLabel: String) {
+private fun PrivateChatConversation(currentUid: String, peer: ChatClient, currentLabel: String, onBack: () -> Unit) {
     val firestore = remember { FirebaseFirestore.getInstance() }
     val participants = remember(currentUid, peer.uid) { listOf(currentUid, peer.uid).sorted() }
     val threadId = remember(participants) { participants.joinToString("_") }
