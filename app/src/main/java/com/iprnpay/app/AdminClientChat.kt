@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
@@ -28,6 +27,10 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Timestamp
+
+private val ChatNavy = Color(0xFF071A3D)
+private val ChatBlue = Color(0xFF1459B2)
+private val ChatMuted = Color(0xFF71809A)
 
 private data class ChatClient(val uid: String, val name: String, val email: String)
 private data class PrivateChatMessage(
@@ -115,8 +118,8 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                 Icon(Icons.Default.Chat, null, tint = Color.White, modifier = Modifier.size(23.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(if (isAdmin) "CLIENT SUPPORT" else "PRIVATE SUPPORT", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                Text(if (isAdmin) "Start or continue a private client conversation" else "Chat privately with the IPRN PAY admin", color = Muted, fontSize = 11.sp)
+                Text(if (isAdmin) "CLIENT SUPPORT" else "PRIVATE SUPPORT", color = ChatNavy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text(if (isAdmin) "Start or continue a private client conversation" else "Chat privately with the IPRN PAY admin", color = ChatMuted, fontSize = 11.sp)
             }
         }
         if (selected != null || (!isAdmin && admin != null && expanded)) {
@@ -127,7 +130,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                 onClick = { expanded = true },
                 enabled = !loading && admin != null,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                colors = ButtonDefaults.buttonColors(containerColor = ChatBlue),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(if (loading) "CONNECTING…" else "MESSAGE ADMIN", fontWeight = FontWeight.Bold)
@@ -137,7 +140,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
             Button(
                 onClick = { expanded = !expanded; if (expanded && clients.isEmpty()) loadClients() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                colors = ButtonDefaults.buttonColors(containerColor = ChatBlue),
                 shape = RoundedCornerShape(14.dp)
             ) { Text("ADD CLIENT MESSAGES", fontWeight = FontWeight.Bold) }
             if (expanded) {
@@ -152,13 +155,13 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(client.name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(client.email.ifBlank { client.uid }, color = Muted, fontSize = 10.sp)
+                                Text(client.name, color = ChatNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(client.email.ifBlank { client.uid }, color = ChatMuted, fontSize = 10.sp)
                             }
-                            Text("OPEN CHAT  ›", color = Blue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                            Text("OPEN CHAT  ›", color = ChatBlue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                     }
-                if (!loading && clients.isEmpty()) Text("No client accounts found.", color = Muted, fontSize = 12.sp)
+                if (!loading && clients.isEmpty()) Text("No client accounts found.", color = ChatMuted, fontSize = 12.sp)
             }
         }
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFB3261E), fontSize = 11.sp)
@@ -193,8 +196,8 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(peer.name, color = Navy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                Text("PRIVATE CHAT • MESSAGES SYNC LIVE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(peer.name, color = ChatNavy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Text("PRIVATE CHAT • MESSAGES SYNC LIVE", color = ChatMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
             Surface(color = Color(0xFFE1F4EA), shape = RoundedCornerShape(20.dp)) {
                 Text("PRIVATE", color = Color(0xFF167348), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
@@ -202,7 +205,7 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
         }
         if (messages.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(110.dp), contentAlignment = Alignment.Center) {
-                Text("No messages yet. Start the conversation below.", color = Muted, fontSize = 11.sp)
+                Text("No messages yet. Start the conversation below.", color = ChatMuted, fontSize = 11.sp)
             }
         } else {
             Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
@@ -214,11 +217,11 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
                             shape = RoundedCornerShape(15.dp),
                             shadowElevation = 1.dp) {
                             Column(Modifier.widthIn(max = 280.dp).padding(horizontal = 11.dp, vertical = 8.dp)) {
-                                if (!mine) Text(item.senderName, color = Blue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(item.text, color = if (mine) Color.White else Navy, fontSize = 13.sp)
+                                if (!mine) Text(item.senderName, color = ChatBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text(item.text, color = if (mine) Color.White else ChatNavy, fontSize = 13.sp)
                                 item.createdAt?.let { stamp ->
                                     Text(java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(stamp.toDate()),
-                                        color = if (mine) Color(0xFFDDEAFF) else Muted, fontSize = 8.sp,
+                                        color = if (mine) Color(0xFFDDEAFF) else ChatMuted, fontSize = 8.sp,
                                         modifier = Modifier.align(Alignment.End))
                                 }
                             }
@@ -247,7 +250,7 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
                         }.addOnFailureListener { error = it.localizedMessage ?: "Message could not be sent."; sending = false }
                 }
             }, enabled = draft.isNotBlank() && !sending) {
-                Icon(Icons.Default.Send, contentDescription = "Send message", tint = Blue)
+                Icon(Icons.Default.Send, contentDescription = "Send message", tint = ChatBlue)
             }
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 10.sp)
