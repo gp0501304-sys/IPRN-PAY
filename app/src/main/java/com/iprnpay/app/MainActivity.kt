@@ -47,6 +47,20 @@ private val db by lazy { FirebaseFirestore.getInstance() }
 private val functions by lazy { FirebaseFunctions.getInstance() }
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        auth.currentUser?.uid?.let { uid ->
+            db.collection("presence").document(uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()))
+        }
+    }
+
+    override fun onStop() {
+        auth.currentUser?.uid?.let { uid ->
+            db.collection("presence").document(uid).set(mapOf("online" to false, "lastSeen" to FieldValue.serverTimestamp()))
+        }
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
