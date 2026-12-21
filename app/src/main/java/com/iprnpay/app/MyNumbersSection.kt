@@ -227,8 +227,8 @@ internal fun MyNumbersSection(uid: String) {
     val pageItems = filtered.drop(safePage * NUMBERS_PER_PAGE).take(NUMBERS_PER_PAGE)
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
-        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("MY NUMBERS", color = numbersNavy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
@@ -237,14 +237,27 @@ internal fun MyNumbersSection(uid: String) {
             Text("${numbers.size} loaded", color = numbersBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedTextField(query, { query = it }, label = { Text("Search number or country", fontSize = 11.sp) },
-            singleLine = true, modifier = Modifier.fillMaxWidth().height(49.dp))
+            singleLine = true, modifier = Modifier.fillMaxWidth().height(42.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showCountries = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                Text(if (country == "All countries") "COUNTRY" else country, maxLines = 1, fontSize = 9.sp)
+            Surface(
+                onClick = { showCountries = true },
+                modifier = Modifier.weight(1f).height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
+                color = Color.White, shape = RoundedCornerShape(20.dp)
+            ) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (country == "All countries") "COUNTRY" else country,
+                        maxLines = 1, fontSize = 9.sp, color = numbersBlue)
+                }
             }
             Box {
-                OutlinedButton(onClick = { showSms = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
-                    Text(smsFilter.uppercase(), fontSize = 9.sp)
+                Surface(
+                    onClick = { showSms = true },
+                    modifier = Modifier.height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
+                    color = Color.White, shape = RoundedCornerShape(20.dp)
+                ) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                        Text(smsFilter.uppercase(), fontSize = 9.sp, color = numbersBlue, maxLines = 1)
+                    }
                 }
                 DropdownMenu(expanded = showSms, onDismissRequest = { showSms = false }) {
                     listOf("All numbers", "SMS received", "No SMS yet", "Identified").forEach { option ->
