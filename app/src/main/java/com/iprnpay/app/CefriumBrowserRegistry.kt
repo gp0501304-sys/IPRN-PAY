@@ -34,6 +34,6 @@ internal object CefriumBrowserRegistry {
     }
 
     @Synchronized fun onResume() {
-        browsers.toList().forEach { if (!it.isClosed) it.onResume() }
+        browsers.toList().forEach { if (!it.isClosed()) it.onResume() }
     }
 }
