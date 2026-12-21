@@ -10,17 +10,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.webkit.CustomHeader
-import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -385,10 +382,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     }, 180)
                     view.evaluateJavascript("(function(){return navigator.userAgent;})()") { raw ->
                         val ua = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
-                        val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
-                            .find(ua)?.groupValues?.getOrNull(1)
+                        val modelToken = Regex("Android\\s+[0-9.]+;\\s*([^;]+)", RegexOption.IGNORE_CASE)
+                            .find(ua)?.groupValues?.getOrNull(1)?.trim()
                         tabDetectedDevices[tab] = when {
-                            androidVersion != null -> "Android $androidVersion Mobile"
+                            !modelToken.isNullOrBlank() && modelToken != "wv" && !modelToken.startsWith("Linux", true) ->
+                                modelToken.replace('_', ' ')
                             ua.contains("iPhone", true) -> "iPhone"
                             ua.contains("iPad", true) -> "iPad"
                             ua.contains("Android", true) -> "Android Mobile"
@@ -442,7 +440,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         old.stopLoading()
         old.destroy()
         tabPresets[tab] = newPreset
-        val replacement = createIgWebView(context, tab, profileName, newPreset, url)
+        val replacement = createIgWebView(container.context, tab, profileName, newPreset, url)
         container.addView(replacement, params ?: FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
