@@ -455,20 +455,28 @@ private fun DashboardScreen(
         }
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (selectedTab == 1) {
+            // Keep each major section composed while another section is selected.
+            // Moving inactive sections off-screen preserves WebView instances and screen state.
+            Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 1) 0.dp else 10000.dp)) {
                 PanelScreen(isAdmin = isAdmin, uid = currentUid, desktopMode = desktopMode,
                     onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
-            } else if (selectedTab == 2) {
+            }
+            Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 2) 0.dp else 10000.dp)) {
                 IgCreateSection(uid = currentUid, isAdmin = isAdmin)
-            } else {
+            }
+            Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 3) 0.dp else 10000.dp)) {
+                Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
+                    MyNumbersSection(uid = currentUid)
+                }
+            }
+            Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (selectedTab == 0 || selectedTab == 4) {
-                        PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
-                    }
-                    if (selectedTab == 3) {
-                        MyNumbersSection(uid = currentUid)
-                    }
-                    if (isAdmin && selectedTab == 5) {
+                    if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                }
+            }
+            if (isAdmin) {
+                Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 5) 0.dp else 10000.dp)) {
+                    Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
                         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                             Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("Administrator tools", color = Muted, fontSize = 11.sp)
@@ -482,19 +490,6 @@ private fun DashboardScreen(
                                 }
                                 Icon(Icons.Default.ChevronRight, null, tint = Blue)
                             }
-                        }
-                    } else if (selectedTab !in listOf(0, 3, 4)) {
-                        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(icons[selectedTab.coerceIn(0, icons.lastIndex)], null, tint = Blue, modifier = Modifier.size(23.dp)) }
-                                Spacer(Modifier.width(11.dp))
-                                Column {
-                                    Text(tabs[selectedTab.coerceIn(0, tabs.lastIndex)], color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text(if (isAdmin) "Administrator section" else "Your selected section", color = Muted, fontSize = 10.sp)
-                                }
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            Text("This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
                         }
                     }
                 }
@@ -597,13 +592,14 @@ private fun PanelScreen(
         }
     }
 
+    var appliedDesktopMode by remember { mutableStateOf(desktopMode) }
+
     DisposableEffect(Unit) {
         onDispose { webViewRef?.destroy(); webViewRef = null }
     }
 
     Box(modifier.background(Color.White)) {
-        key(desktopMode) {
-            AndroidView(
+        AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
@@ -627,11 +623,13 @@ private fun PanelScreen(
                     view.settings.loadWithOverviewMode = desktopMode
                     view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                     view.settings.textZoom = 100
-                    if (view.url != currentUrl) view.loadUrl(currentUrl)
+                    if (appliedDesktopMode != desktopMode) {
+                        appliedDesktopMode = desktopMode
+                        view.loadUrl(view.url ?: currentUrl)
+                    } else if (view.url != currentUrl) view.loadUrl(currentUrl)
                 },
                 modifier = Modifier.fillMaxSize()
             )
-        }
 
         if (isAdmin) {
             FilledTonalIconButton(
