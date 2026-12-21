@@ -442,7 +442,7 @@ private fun UsersScreen(onBack: () -> Unit) {
                 Text(q.name,color=Navy,fontWeight=FontWeight.Bold);Text(q.email+"  "+q.mobile,color=Muted,fontSize=10.sp);StatusPill(q.status)
                 if(q.status=="pending") Row {
                     TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","approved").addOnSuccessListener{notice="Approved. Use ADD USER to create login.";refresh()}}){Text("APPROVE")}
-                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","rejected").addOnSuccessListener{refresh()}){Text("REJECT")}
+                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","rejected").addOnSuccessListener{refresh()}}){Text("REJECT")}
                 }
             }
         }
