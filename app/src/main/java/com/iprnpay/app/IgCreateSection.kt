@@ -233,9 +233,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
             if (apiToken.isNotBlank()) {
                 try {
-                    numberRows = fetchIgNumbers(apiToken)
+                    val fresh = fetchIgNumbers(apiToken)
+                    val all = (cached + fresh).distinctBy { it.second }
+                    numberRows = all.filter { numberDocId(it.second) !in hidden }
+                    hiddenRows = all.filter { numberDocId(it.second) in hidden }
                     val arr = org.json.JSONArray()
-                    numberRows.forEach { pair -> arr.put(org.json.JSONObject().put("country",pair.first).put("number",pair.second)) }
+                    all.forEach { pair -> arr.put(org.json.JSONObject().put("country",pair.first).put("number",pair.second)) }
                     prefs.edit().putString("numbers",arr.toString()).apply()
                 } catch (e: Exception) { notice = e.localizedMessage ?: "Could not load numbers." }
             }
@@ -327,7 +330,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     DropdownMenuItem(text={Text("Rotate viewport")},onClick={
                         menuOpen=false
                         val t=tabs.getOrNull(active)
-                        if(t!=null) { val p=t.preset.copy(width=t.preset.height,height=t.preset.width); val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME); t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw) }
+                        if(t!=null) {
+                    val p=t.preset.copy(width=t.preset.height,height=t.preset.width)
+                    val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME)
+                    t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw)
+                    profileInfo=p.title+" • "+p.label+" • ID "+t.profile.takeLast(8)
+                }
                     })
                     DropdownMenuItem(text={Text("Reset this tab's data")},onClick={
                         menuOpen=false
@@ -462,7 +470,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 DropdownMenu(expanded=countryMenu,onDismissRequest={countryMenu=false}) {
                     val countries=numberRows.map { it.first }.filter { it.isNotBlank() }.distinct().sorted()
                     DropdownMenuItem(text={Text("All countries")},onClick={countryFilter="All countries";countryMenu=false})
-                    countries.forEach { country -> DropdownMenuItem(text={Text(country)},onClick={countryFilter=country;countryMenu=false}) }
+                    countries.forEach { country -> DropdownMenuItem(text={Text(country)},onClick={
+                        countryFilter=country
+                        val first=numberRows.indexOfFirst { it.first.equals(country,true) }
+                        if(first>=0) selectedNumber=first
+                        countryMenu=false
+                    }) }
                 }
             }
             Text("REFRESH",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { loadNumbers() }.padding(4.dp))
@@ -483,7 +496,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())) {
             presets.forEach { p -> Text(p.title + " • " + p.label + " • " + p.width + "×" + p.height,modifier=Modifier.fillMaxWidth().clickable {
                 val t=tabs.getOrNull(active)
-                if(t!=null) { val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME); t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw) }
+                if(t!=null) {
+                    val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME)
+                    t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw)
+                    profileInfo=p.title+" • "+p.label+" • ID "+t.profile.takeLast(8)
+                }
                 presetDialog=false
             }.padding(vertical=9.dp),color=IgNavy,fontSize=13.sp) }
         }},confirmButton={TextButton(onClick={presetDialog=false}){Text("CLOSE")}})
