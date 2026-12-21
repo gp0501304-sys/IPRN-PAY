@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +14,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -27,6 +26,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Timestamp
 
 private data class ChatClient(val uid: String, val name: String, val email: String)
@@ -46,32 +46,38 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
     val firestore = remember { FirebaseFirestore.getInstance() }
 
     LaunchedEffect(uid, isAdmin) {
-        if (!isAdmin) {
-            loading = true
-            firestore.collection("users").whereEqualTo("role", "admin").limit(1).get(Source.CACHE)
-                .addOnSuccessListener { cached ->
-                    val doc = cached.documents.firstOrNull()
-                    if (doc != null) {
-                        admin = ChatClient(doc.id, doc.getString("fullName") ?: doc.getString("name") ?: "ADMIN", doc.getString("email") ?: "")
-                        loading = false
-                    } else {
-                        firestore.collection("users").whereEqualTo("role", "admin").limit(1).get(Source.SERVER)
-                            .addOnSuccessListener { fresh ->
-                                val d = fresh.documents.firstOrNull()
-                                admin = d?.let { ChatClient(it.id, it.getString("fullName") ?: it.getString("name") ?: "ADMIN", it.getString("email") ?: "") }
-                                loading = false
-                                if (d == null) notice = "Admin account was not found."
-                            }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Could not find admin." }
-                    }
-                }.addOnFailureListener {
-                    firestore.collection("users").whereEqualTo("role", "admin").limit(1).get(Source.SERVER)
-                        .addOnSuccessListener { fresh ->
-                            val d = fresh.documents.firstOrNull()
-                            admin = d?.let { ChatClient(it.id, it.getString("fullName") ?: it.getString("name") ?: "ADMIN", it.getString("email") ?: "") }
-                            loading = false
-                            if (d == null) notice = "Admin account was not found."
-                        }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Could not find admin." }
+        val supportDoc = firestore.collection("appSettings").document("support")
+        if (isAdmin) {
+            supportDoc.get(Source.CACHE).addOnSuccessListener { cached ->
+                if (!cached.exists() || cached.getString("adminUid") != uid) {
+                    supportDoc.set(mapOf("adminUid" to uid, "adminName" to "IPRN PAY ADMIN", "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
                 }
+            }.addOnFailureListener {
+                supportDoc.set(mapOf("adminUid" to uid, "adminName" to "IPRN PAY ADMIN", "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+            }
+        } else {
+            loading = true
+            supportDoc.get(Source.CACHE).addOnSuccessListener { cached ->
+                val adminUid = cached.getString("adminUid").orEmpty()
+                if (adminUid.isNotBlank()) {
+                    admin = ChatClient(adminUid, cached.getString("adminName") ?: "IPRN PAY ADMIN", "")
+                    loading = false
+                } else {
+                    supportDoc.get(Source.SERVER).addOnSuccessListener { fresh ->
+                        val freshUid = fresh.getString("adminUid").orEmpty()
+                        admin = if (freshUid.isNotBlank()) ChatClient(freshUid, fresh.getString("adminName") ?: "IPRN PAY ADMIN", "") else null
+                        loading = false
+                        if (admin == null) notice = "Admin support is not configured yet."
+                    }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Could not connect to admin support." }
+                }
+            }.addOnFailureListener {
+                supportDoc.get(Source.SERVER).addOnSuccessListener { fresh ->
+                    val freshUid = fresh.getString("adminUid").orEmpty()
+                    admin = if (freshUid.isNotBlank()) ChatClient(freshUid, fresh.getString("adminName") ?: "IPRN PAY ADMIN", "") else null
+                    loading = false
+                    if (admin == null) notice = "Admin support is not configured yet."
+                }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Could not connect to admin support." }
+            }
         }
     }
 
