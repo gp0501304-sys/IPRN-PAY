@@ -104,6 +104,8 @@ private data class AccountRequest(val id: String, val name: String, val mobile: 
 
 @Composable
 private fun IprnPayApp() {
+    val appContext = LocalContext.current
+    val appPrefs = remember { appContext.getSharedPreferences("iprn_pay_app", android.content.Context.MODE_PRIVATE) }
     var screen by remember { mutableStateOf(Screen.LOGIN) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -114,7 +116,7 @@ private fun IprnPayApp() {
     var passwordVisible by remember { mutableStateOf(false) }
     var isAdmin by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var desktopMode by rememberSaveable { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(appPrefs.getBoolean("panel_desktop_mode", false)) }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var accountName by remember { mutableStateOf("") }
@@ -135,6 +137,36 @@ private fun IprnPayApp() {
         notice = ""
     }
 
+    LaunchedEffect(Unit) {
+        val existingUser = auth.currentUser
+        if (existingUser != null) {
+            busy = true
+            db.collection("users").document(existingUser.uid).get()
+                .addOnSuccessListener { doc ->
+                    busy = false
+                    val role = doc.getString("role")?.lowercase()
+                    val status = doc.getString("status")?.lowercase()
+                    if (doc.exists() && status == "active" && (role == "admin" || role == "user" || role == "client")) {
+                        currentUid = existingUser.uid
+                        isAdmin = role == "admin"
+                        accountName = doc.getString("fullName") ?: doc.getString("name") ?: existingUser.email.orEmpty()
+                        updatePresence(true)
+                        warningListener?.remove()
+                        warningListener = db.collection("userWarnings").document(existingUser.uid).addSnapshotListener { warning, _ ->
+                            val active = warning?.getBoolean("enabled") == true
+                            val expiry = warning?.getLong("expiresAt")
+                            if (active && (expiry == null || expiry > System.currentTimeMillis())) {
+                                warningText = (warning?.getString("title") ?: "ADMIN WARNING") to (warning?.getString("message") ?: "")
+                                warningExpiresAt = expiry
+                            } else { warningText = null; warningExpiresAt = null }
+                        }
+                        selectedTab = 0
+                        screen = Screen.DASHBOARD
+                    } else { auth.signOut(); notice = "This account is not active or has no valid access role. Contact the administrator." }
+                }
+                .addOnFailureListener { error -> busy = false; notice = error.localizedMessage ?: "Could not verify the saved account session." }
+        }
+    }
     BackHandler(enabled = screen != Screen.LOGIN) {
         screen = when (screen) {
             Screen.USERS -> Screen.DASHBOARD
@@ -255,7 +287,7 @@ private fun IprnPayApp() {
                 onOpenUsers = { screen = Screen.USERS },
                 onLogout = { signOut() },
                 accountName = accountName, currentUid = currentUid,
-                desktopMode = desktopMode, onDesktopModeChange = { desktopMode = it }
+                desktopMode = desktopMode, onDesktopModeChange = { desktopMode = it; appPrefs.edit().putBoolean("panel_desktop_mode", it).apply() }
             )
             Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
         }
