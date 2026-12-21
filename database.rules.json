@@ -2,10 +2,9 @@
   "rules": {
     "presence": {
       "$uid": {
-        ".read": "auth != null && (auth.uid == $uid || root.child('admins').child(auth.uid).val() == true)",
+        ".read": "auth != null",
         ".write": "auth != null && auth.uid == $uid"
       }
-    },
-    "admins": { ".read": false, ".write": false }
+    }
   }
 }
