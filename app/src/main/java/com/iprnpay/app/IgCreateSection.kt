@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FilterList
@@ -118,6 +120,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
+    var navigationRevision by remember { mutableIntStateOf(0) }
     // Every tab receives a never-reused profile name. Closing a tab deletes that profile.
     val devicePresets = listOf("Android Phone", "Android Tablet", "iPhone Safari", "Desktop Chrome")
     val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
@@ -343,6 +346,29 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
         }
 
+        val activeWebView = webViews[selectedTab]
+        // Compact navigation controls are intentionally placed above the webpage only.
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF0B2448)).padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { activeWebView?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
+                enabled = activeWebView?.canGoBack() == true,
+                modifier = Modifier.size(28.dp)
+            ) { Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp)) }
+            IconButton(
+                onClick = { activeWebView?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
+                enabled = activeWebView?.canGoForward() == true,
+                modifier = Modifier.size(28.dp)
+            ) { Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp)) }
+            IconButton(
+                onClick = { activeWebView?.reload() },
+                enabled = activeWebView != null,
+                modifier = Modifier.size(28.dp)
+            ) { Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp)) }
+        }
         if (!multiProfileSupported) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text("Separate browser profiles are not supported by the Android System WebView installed on this device. Update Android System WebView or Chrome to use isolated tabs.",
@@ -361,7 +387,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                                 applyDevicePreset(this, tabDevices[tab] ?: "Android Phone")
                                 settings.javaScriptCanOpenWindowsAutomatically = false
                                 settings.setSupportMultipleWindows(false)
-                                webViewClient = WebViewClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        navigationRevision++
+                                    }
+                                }
                                 webViews[tab] = this
                                 loadUrl(IG_CREATE_HOME)
                             }
