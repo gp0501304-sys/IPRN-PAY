@@ -134,16 +134,29 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
 
     fun applyDevicePreset(view: WebView, preset: String) {
-        // Always identify as a mobile Android phone and use the physical device viewport.
-        // Disabling the wide viewport prevents WebView from laying out pages at a desktop/tablet width.
-        view.settings.userAgentString =
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        view.settings.useWideViewPort = false
-        view.settings.loadWithOverviewMode = false
-        view.settings.textZoom = 100
+        // Use a genuine responsive mobile viewport so sites such as Facebook render
+        // their mobile layout instead of being laid out at WebView's legacy fixed width.
+        view.settings.apply {
+            userAgentString =
+                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadsImagesAutomatically = true
+            useWideViewPort = true
+            loadWithOverviewMode = false
+            textZoom = 100
+            defaultTextEncodingName = "UTF-8"
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        android.webkit.CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(view, true)
+        }
         view.setInitialScale(0)
-        view.settings.javaScriptEnabled = true
-        view.settings.domStorageEnabled = true
     }
 
     var token by remember(uid) { mutableStateOf("") }
