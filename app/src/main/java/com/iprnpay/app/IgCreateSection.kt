@@ -123,11 +123,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
     var navigationRevision by remember { mutableIntStateOf(0) }
     // Every tab receives a never-reused profile name. Closing a tab deletes that profile.
-    val devicePresets = listOf("Android Phone", "Android Tablet", "iPhone Safari", "Desktop Chrome")
+    val devicePresets = listOf("Android Phone")
     val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "iprn_ig_${UUID.randomUUID()}")
     } }
-    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, devicePresets.random()) } }
+    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, "Android Phone") } }
     val tabDeviceIds = remember { mutableStateMapOf<Int, String>().apply {
         put(1, UUID.randomUUID().toString().replace("-", "").take(12).uppercase())
     } }
@@ -135,17 +135,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
 
     fun applyDevicePreset(view: WebView, preset: String) {
-        val ua = when (preset) {
-            "Android Tablet" -> "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            "iPhone Safari" -> "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-            "Desktop Chrome" -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            else -> "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        }
-        view.settings.userAgentString = ua
-        view.settings.useWideViewPort = true
-        view.settings.loadWithOverviewMode = preset == "Desktop Chrome" || preset == "Android Tablet"
+        // Always identify as a mobile Android phone and use the physical device viewport.
+        // Disabling the wide viewport prevents WebView from laying out pages at a desktop/tablet width.
+        view.settings.userAgentString =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        view.settings.useWideViewPort = false
+        view.settings.loadWithOverviewMode = false
         view.settings.textZoom = 100
-        view.setInitialScale(if (preset == "Desktop Chrome") 75 else 0)
+        view.setInitialScale(0)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
     }
@@ -322,28 +319,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
-                tabDevices[next] = devicePresets.random()
+                tabDevices[next] = "Android Phone"
                 tabDeviceIds[next] = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
-            }
-            Box {
-                TextButton(onClick = { deviceMenu = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
-                    Text("DEVICE: ${tabDevices[selectedTab] ?: "Android Phone"}  ID: ${tabDeviceIds[selectedTab] ?: "—"}", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-                DropdownMenu(expanded = deviceMenu, onDismissRequest = { deviceMenu = false }) {
-                    devicePresets.forEach { preset ->
-                        DropdownMenuItem(text = { Text(preset) }, onClick = {
-                            tabDevices[selectedTab] = preset
-                            webViews[selectedTab]?.let { view ->
-                                applyDevicePreset(view, preset)
-                                view.reload()
-                            }
-                            deviceMenu = false
-                        })
-                    }
-                }
             }
         }
 
