@@ -237,10 +237,44 @@ private fun LoginScreen(
                 if (notice.isNotBlank()) { Spacer(Modifier.height(14.dp)); NoticeCard(notice) }
             }
             Spacer(Modifier.height(18.dp))
+            PaymentDashboardPreview()
+            Spacer(Modifier.height(18.dp))
             Text("SECURE ACCOUNT ACCESS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Spacer(Modifier.height(18.dp))
             Text("© IPRN PAY  •  SIMPLE  •  SECURE  •  SMART", color = Color(0xFF8A96AA), fontSize = 9.sp, letterSpacing = .6.sp)
         }
+    }
+}
+
+@Composable
+private fun PaymentDashboardPreview() {
+    val samples = listOf(
+        Triple("TOTAL PAYMENTS", "₹24,850", "Sample volume"),
+        Triple("TOTAL USERS", "1,250+", "Sample accounts"),
+        Triple("SUCCESSFUL ORDERS", "8,450", "Sample orders"),
+        Triple("SUCCESS RATE", "99.8%", "Illustrative rate")
+    )
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp)).border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(22.dp)).padding(16.dp)) {
+        Text("PAYMENT DASHBOARD", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(4.dp))
+        Text("DEMO PREVIEW SAMPLE FIGURES, NOT LIVE PAYMENTS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(13.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            samples.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    pair.forEach { item ->
+                        Column(Modifier.weight(1f).background(Color(0xFFEAF1FC), RoundedCornerShape(14.dp)).padding(11.dp)) {
+                            Text(item.first, color = Blue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(5.dp))
+                            Text(item.second, color = Navy, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(item.third, color = Muted, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("WHY CHOOSE IPRN PAY?", color = Navy, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
