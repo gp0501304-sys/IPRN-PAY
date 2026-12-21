@@ -487,7 +487,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                 view.settings.userAgentString = if (desktopMode) {
                     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                 } else {
-                    WebView(ctx = view.context).settings.userAgentString
+                    "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
                 }
                 if (view.url != currentUrl) view.loadUrl(currentUrl)
             },
@@ -624,7 +624,6 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                             web.settings.userAgentString = if (desktopMode) {
                                 "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                             } else {
-                                web.settings.userAgentString.replace("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "")
                                 "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
                             }
                             web.reload()
