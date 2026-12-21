@@ -843,7 +843,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(otp.ifBlank { "Waiting for OTP..." }, color = if (otp.isBlank()) Color(0xFF9CB4D4) else Color(0xFFFFD36A),
+                Text(if (otp.isBlank()) "WAITING FOR OTP..." else "YOUR OTP: $otp", color = if (otp.isBlank()) Color(0xFF9CB4D4) else Color(0xFFFFD36A),
                     fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f), maxLines = 1)
                 OutlinedButton(onClick = { if (otp.isNotBlank()) copy(otp, "OTP") }, enabled = otp.isNotBlank(),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFFFFC247),
