@@ -418,12 +418,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                                     selectedNumber = 0
                                     filterMenu = false
                                 })
-                            } onClick = {
-                                    selectedCountry = country.countryCode
-                                    selectedNumber = 0
-                                    filterMenu = false
-                                })
-                            }
                         }
                     }
                 }
