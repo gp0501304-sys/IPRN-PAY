@@ -157,8 +157,8 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         val number = field("number", "phone_number", "phone", "mobile", "msisdn")
                         val country = field("country", "country_name", "countryName")
                         val rawCode = field("country_code", "countryCode", "iso2", "country_iso", "country_iso2")
-                        val code = rawCode.filter { it.isLetter() }.take(2).uppercase()
-                            .ifBlank { igCountryIso(country) }
+                        val code = rawCode.takeIf { it.matches(Regex("[A-Za-z]{2}")) }?.uppercase()
+                            ?: igCountryIso(country)
                         if (number.isNotBlank()) all.add(IgNumber(number, country, code,
                             field("last_sms_at", "lastSmsAt", "last_sms", "lastSms").isNotBlank()))
                     }
