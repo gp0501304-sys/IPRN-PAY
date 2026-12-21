@@ -535,7 +535,7 @@ private fun DashboardScreen(
             }
             if (isAdmin) {
                 Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 5) 0.dp else 10000.dp)) {
-                    Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
+                    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                             Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("Administrator tools", color = Muted, fontSize = 11.sp)
