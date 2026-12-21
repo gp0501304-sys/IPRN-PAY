@@ -145,11 +145,41 @@ private fun IprnPayApp() {
     var warningText by remember { mutableStateOf<Pair<String, String>?>(null) }
     var warningExpiresAt by remember { mutableStateOf<Long?>(null) }
     var warningListener by remember { mutableStateOf<ListenerRegistration?>(null) }
+    var appUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateCheckComplete by remember { mutableStateOf(false) }
+
+    DisposableEffect(currentUid) {
+        if (currentUid.isBlank()) {
+            appUpdateInfo = null
+            updateCheckComplete = false
+            onDispose { }
+        } else {
+            updateCheckComplete = false
+            val registration = db.collection("appUpdates").document("current")
+                .addSnapshotListener { snapshot, error ->
+                    updateCheckComplete = true
+                    if (error == null && snapshot != null && snapshot.exists()) {
+                        appUpdateInfo = AppUpdateInfo(
+                            versionCode = snapshot.getLong("versionCode") ?: 0L,
+                            versionName = snapshot.getString("versionName") ?: "New version",
+                            apkUrl = snapshot.getString("apkUrl") ?: "",
+                            releaseNotes = snapshot.getString("releaseNotes") ?: "",
+                            mandatory = snapshot.getBoolean("mandatory") == true,
+                            enabled = snapshot.getBoolean("enabled") == true
+                        )
+                    } else if (snapshot == null || !snapshot.exists()) {
+                        appUpdateInfo = null
+                    }
+                }
+            onDispose { registration.remove() }
+        }
+    }
 
     fun signOut() {
         warningListener?.remove(); warningListener = null; warningText = null; warningExpiresAt = null
         updatePresence(false)
         auth.signOut()
+        currentUid = ""
         screen = Screen.LOGIN
         selectedTab = 0
         isAdmin = false
@@ -200,7 +230,11 @@ private fun IprnPayApp() {
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Gold, background = Pale, surface = Color.White)) {
-        when (screen) {
+        if (currentUid.isNotBlank() && !isAdmin && !updateCheckComplete) {
+            UpdateCheckingScreen()
+        } else if (currentUid.isNotBlank() && !isAdmin && appUpdateInfo?.let { it.enabled && it.mandatory && it.versionCode > BuildConfig.VERSION_CODE } == true) {
+            MandatoryUpdateScreen(requireNotNull(appUpdateInfo))
+        } else when (screen) {
             Screen.LOGIN -> LoginScreen(
                 email, { email = it }, password, { password = it }, passwordVisible,
                 { passwordVisible = !passwordVisible }, notice, busy,
@@ -310,7 +344,8 @@ private fun IprnPayApp() {
                 onOpenUsers = { screen = Screen.USERS },
                 onLogout = { signOut() },
                 accountName = accountName, currentUid = currentUid,
-                desktopMode = desktopMode, onDesktopModeChange = { desktopMode = it; appPrefs.edit().putBoolean("panel_desktop_mode", it).apply() }
+                desktopMode = desktopMode, onDesktopModeChange = { desktopMode = it; appPrefs.edit().putBoolean("panel_desktop_mode", it).apply() },
+                appUpdateInfo = appUpdateInfo
             )
             Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
         }
@@ -445,7 +480,8 @@ private fun RequestScreen(
 private fun DashboardScreen(
     isAdmin: Boolean, selectedTab: Int, onSelectTab: (Int) -> Unit,
     onOpenUsers: () -> Unit, onLogout: () -> Unit, accountName: String, currentUid: String,
-    desktopMode: Boolean, onDesktopModeChange: (Boolean) -> Unit
+    desktopMode: Boolean, onDesktopModeChange: (Boolean) -> Unit,
+    appUpdateInfo: AppUpdateInfo?
 ) {
     val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
@@ -513,6 +549,8 @@ private fun DashboardScreen(
                                 }
                                 Icon(Icons.Default.ChevronRight, null, tint = Blue)
                             }
+                            Spacer(Modifier.height(14.dp))
+                            AdminUpdateSection(currentUid = currentUid, currentUpdate = appUpdateInfo)
                         }
                     }
                 }
