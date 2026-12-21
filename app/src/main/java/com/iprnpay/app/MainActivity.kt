@@ -31,9 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.FirebaseApp
+import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.delay
 
@@ -45,7 +46,6 @@ private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
 private val auth by lazy { FirebaseAuth.getInstance() }
 private val db by lazy { FirebaseFirestore.getInstance() }
-private val functions by lazy { FirebaseFunctions.getInstance() }
 
 class MainActivity : ComponentActivity() {
     override fun onStart() {
@@ -445,6 +445,7 @@ private fun UsersScreen(onBack: () -> Unit) {
     var warn by remember { mutableStateOf<U?>(null) }; var wt by remember { mutableStateOf("") }; var wm by remember { mutableStateOf("") }
     var enabled by remember { mutableStateOf(true) }; var mode by remember { mutableStateOf("temporary") }; var mins by remember { mutableStateOf("60") }
     var online by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val context = LocalContext.current
     fun refresh() {
         db.collection("accountRequests").get().addOnSuccessListener { s ->
             requests=s.documents.map { d -> AccountRequest(d.id,d.getString("fullName")?:"Unnamed",d.getString("mobile")?:"",d.getString("email")?:"",d.getString("message")?:"",d.getString("status")?:"pending") }
@@ -453,10 +454,11 @@ private fun UsersScreen(onBack: () -> Unit) {
             }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load users" }
         }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load requests" }
     }
-    fun invoke(name:String,args:Map<String,Any>,message:String,after:()->Unit={}) {
-        busy=true
-        functions.getHttpsCallable(name).call(args).addOnSuccessListener { busy=false;notice=message;after();refresh() }
-            .addOnFailureListener { busy=false;notice=it.localizedMessage ?: "Action failed" }
+    fun saveUserChange(uid: String, fields: Map<String, Any>, message: String, after: () -> Unit = {}) {
+        busy = true
+        db.collection("users").document(uid).update(fields)
+            .addOnSuccessListener { busy = false; notice = message; after(); refresh() }
+            .addOnFailureListener { busy = false; notice = it.localizedMessage ?: "Could not update user." }
     }
     LaunchedEffect(Unit) { refresh() }
     DisposableEffect(users.map { it.uid }) {
@@ -498,10 +500,10 @@ private fun UsersScreen(onBack: () -> Unit) {
                     TextButton(onClick={warn=u;wt="";wm="";enabled=true}){Text("WARNING ⚠️")}
                 }
                 Row {
-                    TextButton(onClick={invoke("setUserStatus",mapOf("uid" to u.uid,"status" to if(u.status=="active") "blocked" else "active"),"Access status updated.")}){Text(if(u.status=="active") "BLOCK ACCESS" else "UNBLOCK")}
-                    TextButton(onClick={invoke("setUserStatus",mapOf("uid" to u.uid,"status" to if(u.status=="suspended") "active" else "suspended"),"Suspension status updated.")}){Text(if(u.status=="suspended") "UNSUSPEND" else "SUSPEND")}
+                    TextButton(onClick={saveUserChange(u.uid,mapOf("status" to if(u.status=="active") "blocked" else "active"),"Access status updated.")}){Text(if(u.status=="active") "BLOCK ACCESS" else "UNBLOCK")}
+                    TextButton(onClick={saveUserChange(u.uid,mapOf("status" to if(u.status=="suspended") "active" else "suspended"),"Suspension status updated.")}){Text(if(u.status=="suspended") "UNSUSPEND" else "SUSPEND")}
                 }
-                TextButton(onClick={invoke("deleteUser",mapOf("uid" to u.uid),"User permanently deleted.")}){Text("DELETE PERMANENTLY",color=Color.Red)}
+                TextButton(onClick={saveUserChange(u.uid,mapOf("status" to "deleted"),"Profile removed. Firebase Authentication account still exists; app access is denied.")}){Text("DELETE PROFILE / REVOKE APP ACCESS",color=Color.Red)}
             }
         }
     }
@@ -511,9 +513,50 @@ private fun UsersScreen(onBack: () -> Unit) {
         SecurePasswordField(pw,{pw=it},false,{},"Password (6+ characters)")
     }},confirmButton={TextButton(enabled=!busy,onClick={
         if(nm.isBlank()||em.isBlank()||pw.length<6) notice="Enter name, email and password (minimum 6 characters)."
-        else invoke("createUser",mapOf("fullName" to nm.trim(),"email" to em.trim(),"password" to pw),"User account created."){add=false;nm="";em="";pw=""}
+        else {
+            busy = true
+            val secondaryApp = try {
+                FirebaseApp.initializeApp(context, FirebaseApp.getInstance().options, "IPRN_PAY_USER_CREATOR")
+                    ?: FirebaseApp.getInstance("IPRN_PAY_USER_CREATOR")
+            } catch (e: Exception) {
+                busy = false
+                notice = e.localizedMessage ?: "Could not initialize secure account creation."
+                null
+            }
+            if (secondaryApp != null) {
+                val secondaryAuth = FirebaseAuth.getInstance(secondaryApp)
+                secondaryAuth.createUserWithEmailAndPassword(em.trim(), pw)
+                    .addOnSuccessListener { result ->
+                        val newUid = result.user?.uid
+                        if (newUid == null) {
+                            secondaryAuth.signOut(); secondaryApp.delete()
+                            busy = false; notice = "Account was created but its user ID was not returned."
+                        } else {
+                            db.collection("users").document(newUid).set(mapOf(
+                                "fullName" to nm.trim(), "email" to em.trim(), "role" to "user",
+                                "status" to "active", "createdAt" to FieldValue.serverTimestamp()
+                            )).addOnSuccessListener {
+                                secondaryAuth.signOut(); secondaryApp.delete()
+                                busy = false; notice = "User account created."
+                                add = false; nm = ""; em = ""; pw = ""; refresh()
+                            }.addOnFailureListener { error ->
+                                result.user?.delete()?.addOnCompleteListener {
+                                    secondaryAuth.signOut(); secondaryApp.delete()
+                                    busy = false
+                                    notice = error.localizedMessage ?: "Could not save the user profile. The new login was rolled back."
+                                }
+                            }
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        secondaryApp.delete()
+                        busy = false
+                        notice = error.localizedMessage ?: "Could not create the user account."
+                    }
+            }
+        }
     }){Text("CREATE")}},dismissButton={TextButton(onClick={add=false}){Text("CANCEL")}})
-    target?.let { u -> AlertDialog(onDismissRequest={target=null},title={Text("EDIT NAME")},text={OutlinedTextField(value=edit,onValueChange={edit=it},label={Text("Full name")})},confirmButton={TextButton(onClick={invoke("updateUserName",mapOf("uid" to u.uid,"fullName" to edit.trim()),"Name updated."){target=null}}){Text("SAVE")}},dismissButton={TextButton(onClick={target=null}){Text("CANCEL")}}) }
+    target?.let { u -> AlertDialog(onDismissRequest={target=null},title={Text("EDIT NAME")},text={OutlinedTextField(value=edit,onValueChange={edit=it},label={Text("Full name")})},confirmButton={TextButton(onClick={saveUserChange(u.uid,mapOf("fullName" to edit.trim()),"Name updated."){target=null}}){Text("SAVE")}},dismissButton={TextButton(onClick={target=null}){Text("CANCEL")}}) }
     warn?.let { u -> AlertDialog(onDismissRequest={warn=null},title={Text("WARNING ⚠️")},text={Column {
         Row(verticalAlignment=Alignment.CenterVertically){Text("Warning ON",Modifier.weight(1f));Switch(checked=enabled,onCheckedChange={enabled=it})}
         OutlinedTextField(value=wt,onValueChange={wt=it},label={Text("Title")})
@@ -523,7 +566,18 @@ private fun UsersScreen(onBack: () -> Unit) {
     }},confirmButton={TextButton(onClick={
         val duration=mins.toLongOrNull()?:60L
         if(enabled&&(wt.isBlank()||wm.isBlank()||(mode=="temporary"&&duration<1))) notice="Complete warning details."
-        else invoke("setUserWarning",mapOf("uid" to u.uid,"enabled" to enabled,"title" to wt,"message" to wm,"mode" to mode,"durationMinutes" to duration),"Warning settings saved."){warn=null}
+        else {
+            val expiry: Any? = if (enabled && mode == "temporary") System.currentTimeMillis() + duration * 60000L else null
+            busy = true
+            db.collection("userWarnings").document(u.uid).set(mapOf(
+                "enabled" to enabled, "title" to wt, "message" to wm, "mode" to mode,
+                "expiresAt" to expiry, "updatedAt" to FieldValue.serverTimestamp()
+            )).addOnSuccessListener {
+                busy = false; notice = "Warning settings saved."; warn = null
+            }.addOnFailureListener {
+                busy = false; notice = it.localizedMessage ?: "Could not save warning."
+            }
+        }
     }){Text("SAVE")}},dismissButton={TextButton(onClick={warn=null}){Text("CANCEL")}}) }
 }
 @Composable
