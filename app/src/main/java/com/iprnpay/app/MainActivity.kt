@@ -124,12 +124,16 @@ private fun IprnPayApp() {
                 email, { email = it }, password, { password = it }, passwordVisible,
                 { passwordVisible = !passwordVisible }, notice, busy,
                 onSignIn = {
-                    if (email.isBlank() || password.isBlank()) {
+                    val normalizedEmail = email.trim().lowercase()
+                    if (normalizedEmail.isBlank() || password.isBlank()) {
                         notice = "Enter your email address and password."
+                    } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()) {
+                        notice = "Enter a valid email address, for example name@example.com."
                     } else {
+                        email = normalizedEmail
                         busy = true
                         notice = ""
-                        auth.signInWithEmailAndPassword(email.trim().lowercase(), password)
+                        auth.signInWithEmailAndPassword(normalizedEmail, password)
                             .addOnCompleteListener { task ->
                                 if (!task.isSuccessful) {
                                     busy = false
@@ -424,9 +428,6 @@ private fun DashboardScreen(
                     Spacer(Modifier.height(14.dp))
                     Text(if (selectedTab == 0) "Signed in and verified with Firebase." else "This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
                 }
-            }
-            OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Default.Logout, null); Spacer(Modifier.width(8.dp)); Text("LOG OUT", fontWeight = FontWeight.Bold)
             }
         }
     }
