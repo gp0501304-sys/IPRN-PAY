@@ -702,6 +702,7 @@ private fun PanelScreen(
             update = {
                 val browser = chromiumBrowserRef
                 if (browser != null && !browser.isClosed()) {
+                    CefriumBrowserRegistry.setVisible(browser, selectedTab == 1)
                     configurePanelChromium(browser, desktopMode)
                     if (appliedDesktopMode != desktopMode) {
                         appliedDesktopMode = desktopMode
