@@ -66,11 +66,16 @@ private val Muted = Color(0xFF71809A)
 private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
 private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
+    val mobileUserAgent = WebSettings.getDefaultUserAgent(view.context)
+    val chromeVersion = Regex("Chrome/[0-9.]+").find(mobileUserAgent)?.value ?: "Chrome/120.0.0.0"
+    val desktopUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chromeVersion Safari/537.36"
     view.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
         databaseEnabled = true
         loadsImagesAutomatically = true
+        useWideViewPort = true
+        loadWithOverviewMode = true
         javaScriptCanOpenWindowsAutomatically = false
         setSupportMultipleWindows(false)
         allowFileAccess = false
@@ -78,7 +83,7 @@ private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
-        userAgentString = if (desktopMode) DESKTOP_USER_AGENT else WebSettings.getDefaultUserAgent(view.context)
+        userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
     }
 }
 private val auth by lazy { FirebaseAuth.getInstance() }
@@ -704,6 +709,10 @@ private fun PanelScreen(
                 WebView(ctx).apply {
                     WebViewCompat.setProfile(this, profileName)
                     configurePanelWebView(this, desktopMode)
+                    WebViewCompat.getProfile(this).cookieManager.apply {
+                        setAcceptCookie(true)
+                        setAcceptThirdPartyCookies(this@apply, true)
+                    }
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String?) {
@@ -717,9 +726,13 @@ private fun PanelScreen(
                                             meta.name = 'viewport';
                                             document.head.appendChild(meta);
                                         }
-                                        if (meta) meta.setAttribute('content', 'width=1280, initial-scale=1.0');
-                                        document.documentElement.style.minWidth = '';
-                                        if (document.body) document.body.style.minWidth = '';
+                                        if (meta) {
+                                            meta.setAttribute('data-iprn-desktop-viewport', 'true');
+                                            meta.setAttribute('content', 'width=1280, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+                                        }
+                                        document.documentElement.style.minWidth = '1280px';
+                                        if (document.body) document.body.style.minWidth = '1280px';
+                                        window.dispatchEvent(new Event('resize'));
                                     })();
                                 """.trimIndent()
                                 view.evaluateJavascript(desktopViewportScript, null)
@@ -913,21 +926,19 @@ private fun PanelScreen(
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
             ) { Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp)); Text("REFRESH", fontSize = 9.sp) }
 
-            if (isAdmin) {
-                FilledTonalButton(
-                    onClick = {
-                        val nextMode = !desktopMode
-                        onDesktopModeChange(nextMode)
-                        panelWebViewRef?.let { browser ->
-                            configurePanelWebView(browser, nextMode)
-                            // AndroidView.update reloads once after the persisted mode changes.
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
-                    modifier = Modifier.height(36.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (desktopMode) Gold else Color(0xFFE8EFFB), contentColor = Blue)
-                ) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(16.dp)); Text(if (desktopMode) "DESKTOP ON" else "DESKTOP", fontSize = 9.sp) }
-            }
+            FilledTonalButton(
+                onClick = {
+                    val nextMode = !desktopMode
+                    onDesktopModeChange(nextMode)
+                    panelWebViewRef?.let { browser ->
+                        configurePanelWebView(browser, nextMode)
+                        // AndroidView.update reloads the active page once after the setting changes.
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (desktopMode) Gold else Color(0xFFE8EFFB), contentColor = Blue)
+            ) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(16.dp)); Text(if (desktopMode) "DESKTOP ON" else "DESKTOP", fontSize = 9.sp) }
 
             FilledTonalButton(
                 onClick = { showPicker = !showPicker; showAdmin = false },
