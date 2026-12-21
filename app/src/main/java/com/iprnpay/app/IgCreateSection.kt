@@ -329,9 +329,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
 
         val activeChromiumBrowser = webViews[selectedTab]
         // Consume Android Back only while IG CREATE is the selected app section.
-        // Each IG tab navigates its own isolated WebView history.
+        // Each IG tab navigates its own isolated Chromium profile history.
         BackHandler(enabled = isActive) {
-            activeWebView?.let { web -> if (web.canGoBack()) web.goBack() }
+            activeChromiumBrowser?.let { web -> if (web.canGoBack()) web.goBack() }
             navigationRevision++
         }
         // Compact navigation controls are intentionally placed above the webpage only.
@@ -341,18 +341,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             IconButton(
-                onClick = { activeWebView?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeWebView?.canGoBack() == true,
+                onClick = { activeChromiumBrowser?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeChromiumBrowser?.canGoBack() == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
-                onClick = { activeWebView?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeWebView?.canGoForward() == true,
+                onClick = { activeChromiumBrowser?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeChromiumBrowser?.canGoForward() == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
-                onClick = { activeWebView?.reload() },
-                enabled = activeWebView != null,
+                onClick = { activeChromiumBrowser?.reload() },
+                enabled = activeChromiumBrowser != null,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             Spacer(Modifier.weight(1f))
