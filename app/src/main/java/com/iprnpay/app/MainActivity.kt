@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -147,9 +148,11 @@ private fun Header() {
         Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, Blue)), RoundedCornerShape(22.dp)).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(48.dp).background(Gold, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.AccountBalanceWallet, null, tint = Navy, modifier = Modifier.size(27.dp))
-        }
+        androidx.compose.foundation.Image(
+            painter = painterResource(id = R.drawable.iprn_pay_icon),
+            contentDescription = "IPRN PAY circular logo",
+            modifier = Modifier.size(58.dp)
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("IPRN PAY", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
