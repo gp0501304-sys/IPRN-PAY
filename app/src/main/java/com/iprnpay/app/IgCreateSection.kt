@@ -78,20 +78,48 @@ private suspend fun igGet(token: String, path: String): JSONObject = withContext
     } finally { connection.disconnect() }
 }
 
-private fun igCountryIso(country: String): String {
-    val name = country.trim().lowercase()
-    val codes = mapOf(
-        "sudan" to "SD", "senegal" to "SN", "united states" to "US", "usa" to "US",
-        "canada" to "CA", "united kingdom" to "GB", "uk" to "GB", "india" to "IN",
-        "pakistan" to "PK", "bangladesh" to "BD", "indonesia" to "ID", "philippines" to "PH",
-        "vietnam" to "VN", "germany" to "DE", "france" to "FR", "spain" to "ES",
-        "italy" to "IT", "netherlands" to "NL", "australia" to "AU", "brazil" to "BR",
-        "mexico" to "MX", "nigeria" to "NG", "south africa" to "ZA", "thailand" to "TH",
-        "malaysia" to "MY", "turkey" to "TR", "ukraine" to "UA", "russia" to "RU",
-        "sweden" to "SE", "ghana" to "GH", "egypt" to "EG", "morocco" to "MA",
-        "kenya" to "KE", "cameroon" to "CM", "ivory coast" to "CI", "cote d'ivoire" to "CI"
+private fun igCountryIso(country: String, rawCode: String, number: String): String {
+    val raw = rawCode.trim().uppercase().removePrefix("+")
+    if (raw.matches(Regex("[A-Z]{2}")) && raw in java.util.Locale.getISOCountries()) return raw
+
+    val name = country.trim()
+    val aliases = mapOf(
+        "usa" to "US", "u.s.a." to "US", "united states of america" to "US",
+        "uk" to "GB", "england" to "GB", "great britain" to "GB",
+        "russia" to "RU", "south korea" to "KR", "north korea" to "KP",
+        "ivory coast" to "CI", "cote d'ivoire" to "CI", "uae" to "AE",
+        "united arab emirates" to "AE", "palestine" to "PS", "taiwan" to "TW",
+        "syria" to "SY", "iran" to "IR", "bolivia" to "BO", "venezuela" to "VE",
+        "tanzania" to "TZ", "moldova" to "MD", "brunei" to "BN",
+        "cape verde" to "CV", "curacao" to "CW", "macau" to "MO"
     )
-    return codes[name] ?: ""
+    val normalized = name.lowercase().replace(Regex("\\s+"), " ").trim()
+    aliases[normalized]?.let { return it }
+    if (normalized.matches(Regex("[a-z]{2}")) &&
+        normalized.uppercase() in java.util.Locale.getISOCountries()) return normalized.uppercase()
+
+    java.util.Locale.getISOCountries().firstOrNull { code ->
+        java.util.Locale("", code).displayCountry.equals(name, ignoreCase = true)
+    }?.let { return it }
+
+    // Some Phonyva responses put the international calling prefix in country_code.
+    val dial = raw.filter(Char::isDigit).ifBlank {
+        Regex("^\\+?(\\d{1,4})").find(number.filter { it.isDigit() })?.groupValues?.get(1).orEmpty()
+    }
+    val dialToIso = mapOf(
+        "1" to "US", "7" to "RU", "20" to "EG", "27" to "ZA", "30" to "GR",
+        "31" to "NL", "32" to "BE", "33" to "FR", "34" to "ES", "39" to "IT",
+        "44" to "GB", "49" to "DE", "52" to "MX", "55" to "BR", "60" to "MY",
+        "61" to "AU", "62" to "ID", "63" to "PH", "64" to "NZ", "65" to "SG",
+        "66" to "TH", "81" to "JP", "82" to "KR", "84" to "VN", "86" to "CN",
+        "90" to "TR", "91" to "IN", "92" to "PK", "94" to "LK", "98" to "IR",
+        "212" to "MA", "213" to "DZ", "216" to "TN", "234" to "NG",
+        "254" to "KE", "255" to "TZ", "256" to "UG", "351" to "PT",
+        "353" to "IE", "358" to "FI", "380" to "UA", "420" to "CZ",
+        "852" to "HK", "880" to "BD", "886" to "TW", "966" to "SA",
+        "971" to "AE", "977" to "NP"
+    )
+    return dialToIso[dial] ?: ""
 }
 
 private fun igDialCode(number: String, country: String): String {
@@ -199,8 +227,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                         val number = field("number", "phone_number", "phone", "mobile", "msisdn")
                         val country = field("country", "country_name", "countryName")
                         val rawCode = field("country_code", "countryCode", "iso2", "country_iso", "country_iso2")
-                        val code = rawCode.takeIf { it.matches(Regex("[A-Za-z]{2}")) }?.uppercase()
-                            ?: igCountryIso(country)
+                        val code = igCountryIso(country, rawCode, number)
                         if (number.isNotBlank()) all.add(IgNumber(number, country, code,
                             field("last_sms_at", "lastSmsAt", "last_sms", "lastSms").isNotBlank()))
                     }
