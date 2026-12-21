@@ -672,7 +672,8 @@ private fun PanelScreen(
             factory = { ctx ->
                 val activity = requireNotNull(ctx.findActivity()) { "Chromium needs an Activity context." }
                 val profileName = "iprn_panel_" + uid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(48)
-                CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName)).apply {
+                val browser = CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName))
+                browser.apply {
                     configurePanelChromium(this, desktopMode)
                     setOnLoadingStateChangedListener { loading, _, _ ->
                         if (!loading && !isClosed() && latestDesktopMode.value) {
@@ -696,8 +697,8 @@ private fun PanelScreen(
                     CefriumBrowserRegistry.register(this)
                     lastRequestedUrl = currentUrl
                     loadUrl(currentUrl)
-                    getSurfaceContainer()
                 }
+                browser.getSurfaceContainer()
             },
             update = {
                 val browser = chromiumBrowserRef
