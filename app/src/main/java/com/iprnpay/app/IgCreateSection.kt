@@ -152,7 +152,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         scope.launch {
             var hidden = emptySet<String>()
             try {
-                val snap = db.collection("users").document(uid).collection("myNumbersData").get(Source.CACHE).awaitCompat()
+                val snap = db.collection("users").document(uid).collection("myNumbersData").get(Source.CACHE).awaitQueryCompat()
                 hidden = snap.documents.filter { it.getBoolean("hidden") == true }.map { it.id }.toSet()
             } catch (_: Exception) { }
             numberRows = cached.filter { pair ->
@@ -385,6 +385,12 @@ private suspend fun fetchIgNumbers(token: String): List<Pair<String,String>> = w
 }
 
 private suspend fun com.google.android.gms.tasks.Task<com.google.firebase.firestore.DocumentSnapshot>.awaitCompat(): com.google.firebase.firestore.DocumentSnapshot =
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { if(cont.isActive) cont.resume(it, null) }
+        addOnFailureListener { if(cont.isActive) cont.resumeWith(Result.failure(it)) }
+    }
+
+private suspend fun com.google.android.gms.tasks.Task<com.google.firebase.firestore.QuerySnapshot>.awaitQueryCompat(): com.google.firebase.firestore.QuerySnapshot =
     kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         addOnSuccessListener { if(cont.isActive) cont.resume(it, null) }
         addOnFailureListener { if(cont.isActive) cont.resumeWith(Result.failure(it)) }
