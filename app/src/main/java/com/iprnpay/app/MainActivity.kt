@@ -464,7 +464,7 @@ private fun DashboardScreen(
                     selectedTab = selectedTab, onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 2) 0.dp else 10000.dp)) {
-                IgCreateSection(uid = currentUid, isAdmin = isAdmin)
+                IgCreateSection(uid = currentUid, isAdmin = isAdmin, isActive = selectedTab == 2)
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 3) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
