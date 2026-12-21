@@ -709,10 +709,9 @@ private fun PanelScreen(
                 WebView(ctx).apply {
                     WebViewCompat.setProfile(this, profileName)
                     configurePanelWebView(this, desktopMode)
-                    WebViewCompat.getProfile(this).cookieManager.apply {
-                        setAcceptCookie(true)
-                        setAcceptThirdPartyCookies(this@apply, true)
-                    }
+                    val profileCookies = WebViewCompat.getProfile(this).cookieManager
+                    profileCookies.setAcceptCookie(true)
+                    profileCookies.setAcceptThirdPartyCookies(this, true)
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, url: String?) {
