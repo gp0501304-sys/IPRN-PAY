@@ -203,7 +203,7 @@ private fun LoginScreen(
     passwordVisible: Boolean, onTogglePassword: () -> Unit, notice: String, busy: Boolean,
     onSignIn: () -> Unit, onRequest: () -> Unit, onForgot: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(Pale)) {
+    Box(Modifier.fillMaxSize().background(Pale).statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandHeader()
             Spacer(Modifier.height(24.dp))
@@ -221,7 +221,7 @@ private fun LoginScreen(
                     Text("Forgot password?", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onForgot).padding(vertical = 5.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                GoldBlueButton(if (busy) "PLEASE WAIT..." else "SIGN IN", Icons.Default.Login, onSignIn, busy)
+                GoldBlueButton(if (busy) "PLEASE WAIT..." else "SIGN IN", Icons.Default.Login, onSignIn, enabled = !busy)
                 Spacer(Modifier.height(17.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(Modifier.weight(1f), color = Color(0xFFE2E8F2))
@@ -250,7 +250,7 @@ private fun RequestScreen(
     email: String, onEmail: (String) -> Unit, message: String, onMessage: (String) -> Unit,
     notice: String, busy: Boolean, onBack: () -> Unit, onSubmit: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(Pale).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BrandHeader()
         Spacer(Modifier.height(18.dp))
         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp)).border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(24.dp)).padding(18.dp)) {
