@@ -35,6 +35,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.delay
 
 private val Navy = Color(0xFF071A3D)
 private val DeepBlue = Color(0xFF0A2858)
@@ -93,10 +94,11 @@ private fun IprnPayApp() {
     var busy by remember { mutableStateOf(false) }
     var accountName by remember { mutableStateOf("") }
     var warningText by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var warningExpiresAt by remember { mutableStateOf<Long?>(null) }
     var warningListener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
     fun signOut() {
-        warningListener?.remove(); warningListener = null; warningText = null
+        warningListener?.remove(); warningListener = null; warningText = null; warningExpiresAt = null
         auth.currentUser?.uid?.let { uid -> db.collection("presence").document(uid).set(mapOf("online" to false, "lastSeen" to FieldValue.serverTimestamp())) }
         auth.signOut()
         screen = Screen.LOGIN
@@ -156,7 +158,8 @@ private fun IprnPayApp() {
                                                         val expiry = warning?.getLong("expiresAt")
                                                         if (active && (expiry == null || expiry > System.currentTimeMillis())) {
                                                             warningText = (warning?.getString("title") ?: "ADMIN WARNING") to (warning?.getString("message") ?: "")
-                                                        } else warningText = null
+                                                            warningExpiresAt = expiry
+                                                        } else { warningText = null; warningExpiresAt = null }
                                                     }
                                                     selectedTab = 0
                                                     screen = Screen.DASHBOARD
@@ -223,6 +226,14 @@ private fun IprnPayApp() {
                 accountName = accountName
             )
             Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
+        }
+        LaunchedEffect(warningText, warningExpiresAt) {
+            val expiry = warningExpiresAt
+            if (warningText != null && expiry != null) {
+                val remaining = (expiry - System.currentTimeMillis()).coerceAtLeast(0L)
+                delay(remaining)
+                warningText = null
+            }
         }
         if (warningText != null && screen == Screen.DASHBOARD) {
             AlertDialog(onDismissRequest = { }, title = { Text(warningText!!.first) },
