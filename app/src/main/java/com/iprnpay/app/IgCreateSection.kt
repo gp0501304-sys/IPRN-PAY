@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -112,7 +113,7 @@ private fun igDialCode(number: String, country: String): String {
 }
 
 @Composable
-internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
+internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { FirebaseFirestore.getInstance() }
@@ -347,6 +348,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
 
         val activeWebView = webViews[selectedTab]
+        // Consume Android Back only while IG CREATE is the selected app section.
+        // Each IG tab navigates its own isolated WebView history.
+        BackHandler(enabled = isActive) {
+            activeWebView?.let { web -> if (web.canGoBack()) web.goBack() }
+            navigationRevision++
+        }
         // Compact navigation controls are intentionally placed above the webpage only.
         Row(
             Modifier.fillMaxWidth().background(Color(0xFF0B2448)).padding(horizontal = 6.dp, vertical = 2.dp),
