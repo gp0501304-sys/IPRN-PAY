@@ -3,11 +3,8 @@ package com.iprnpay.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Color as AColor
 import android.util.Base64
 import android.view.View
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
@@ -37,10 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
-import androidx.webkit.ProfileStore
-import com.google.firebase.firestore.FieldValue
+import com.cefrium.CefriumBrowser
+import com.cefrium.CefriumProfile
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
@@ -148,44 +143,15 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
-    val webViews = remember { mutableStateMapOf<Int, WebView>() }
+    val webViews = remember { mutableStateMapOf<Int, CefriumBrowser>() }
     var navigationRevision by remember { mutableIntStateOf(0) }
-    // Every tab receives a never-reused profile name. Closing a tab deletes that profile.
-    val devicePresets = listOf("Android Phone")
+    // Every tab receives an independent persistent Chromium profile.
     val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "iprn_ig_${UUID.randomUUID()}")
     } }
-    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, "Android Phone") } }
     val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "Android Mobile")
     } }
-    val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
-
-    fun applyDevicePreset(view: WebView, preset: String) {
-        // Use a genuine responsive mobile viewport so sites such as Facebook render
-        // their mobile layout instead of being laid out at WebView's legacy fixed width.
-        view.settings.apply {
-            userAgentString =
-                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            loadsImagesAutomatically = true
-            useWideViewPort = true
-            loadWithOverviewMode = false
-            textZoom = 100
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        }
-        android.webkit.CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(view, true)
-        }
-        view.setInitialScale(0)
-    }
 
     var token by remember(uid) { mutableStateOf("") }
     var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
@@ -272,13 +238,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     DisposableEffect(Unit) {
         onDispose {
             hiddenListener?.remove()
-            webViews.values.toList().forEach { view -> view.stopLoading(); view.destroy() }
+            webViews.values.toList().forEach(CefriumBrowserRegistry::release)
             webViews.clear()
-            if (multiProfileSupported) tabProfiles.values.toSet().forEach { profile ->
-                runCatching { ProfileStore.getInstance().deleteProfile(profile) }
+            tabProfiles.values.toSet().forEach { profile ->
+                runCatching { CefriumProfile.delete(profile) }
             }
             tabProfiles.clear()
-            tabDevices.clear()
             tabDetectedDevices.clear()
         }
     }
@@ -340,12 +305,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     Row(Modifier.padding(start = 11.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("TAB $tab", color = Color.White, fontSize = 12.sp)
                         if (tabs.size > 1) IconButton(onClick = {
-                            webViews.remove(tab)?.let { it.stopLoading(); it.destroy() }
+                            webViews.remove(tab)?.let(CefriumBrowserRegistry::release)
                             val oldProfile = tabProfiles.remove(tab)
-                            if (oldProfile != null && multiProfileSupported) {
-                                runCatching { ProfileStore.getInstance().deleteProfile(oldProfile) }
-                            }
-                            tabDevices.remove(tab)
+                            if (oldProfile != null) runCatching { CefriumProfile.delete(oldProfile) }
                             tabDetectedDevices.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
@@ -358,7 +320,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
-                tabDevices[next] = "Android Phone"
                 tabDetectedDevices[next] = "Android Mobile"
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
@@ -366,7 +327,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             }
         }
 
-        val activeWebView = webViews[selectedTab]
+        val activeChromiumBrowser = webViews[selectedTab]
         // Consume Android Back only while IG CREATE is the selected app section.
         // Each IG tab navigates its own isolated WebView history.
         BackHandler(enabled = isActive) {
@@ -407,50 +368,43 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 maxLines = 1
             )
         }
-        if (!multiProfileSupported) {
-            Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                Text("Separate browser profiles are not supported by the Android System WebView installed on this device. Update Android System WebView or Chrome to use isolated tabs.",
-                    color = Color(0xFF071A3D), fontSize = 14.sp)
-            }
-        } else {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                tabs.forEach { tab ->
-                    key(tab) {
-                        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-                            WebView(ctx).apply {
-                                val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
-                                WebViewCompat.setProfile(this, profileName)
-                                setBackgroundColor(AColor.WHITE)
-                                settings.loadsImagesAutomatically = true
-                                applyDevicePreset(this, tabDevices[tab] ?: "Android Phone")
-                                settings.javaScriptCanOpenWindowsAutomatically = false
-                                settings.setSupportMultipleWindows(false)
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView, url: String?) {
-                                        super.onPageFinished(view, url)
-                                        view.evaluateJavascript("(function(){return navigator.userAgent;})()") { raw ->
-                                            val userAgent = runCatching {
-                                                org.json.JSONTokener(raw).nextValue() as? String
-                                            }.getOrNull().orEmpty()
-                                            val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
-                                                .find(userAgent)?.groupValues?.getOrNull(1)
-                                            tabDetectedDevices[tab] = when {
-                                                androidVersion != null -> "Android $androidVersion Mobile"
-                                                userAgent.contains("Android", true) -> "Android Mobile"
-                                                userAgent.contains("iPhone", true) -> "iPhone"
-                                                userAgent.contains("iPad", true) -> "iPad"
-                                                else -> "Mobile"
-                                            }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            tabs.forEach { tab ->
+                key(tab) {
+                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                        val activity = requireNotNull(ctx.findActivity()) { "Chromium needs an Activity context." }
+                        val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
+                        CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName)).apply {
+                            setJavaScriptEnabled(true)
+                            setPinchToZoomEnabled(true)
+                            setZoomLevel(0.0)
+                            setOnLoadingStateChangedListener { loading, _, _ ->
+                                if (!loading && !isClosed) {
+                                    evaluateJavaScript("(function(){return navigator.userAgent;})()") { raw ->
+                                        val userAgent = runCatching {
+                                            org.json.JSONTokener(raw).nextValue() as? String
+                                        }.getOrNull().orEmpty()
+                                        val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
+                                            .find(userAgent)?.groupValues?.getOrNull(1)
+                                        tabDetectedDevices[tab] = when {
+                                            androidVersion != null -> "Android $androidVersion Mobile"
+                                            userAgent.contains("Android", true) -> "Android Mobile"
+                                            userAgent.contains("iPhone", true) -> "iPhone"
+                                            userAgent.contains("iPad", true) -> "iPad"
+                                            else -> "Mobile"
                                         }
-                                        navigationRevision++
                                     }
+                                    navigationRevision++
                                 }
-                                webViews[tab] = this
-                                loadUrl(IG_CREATE_HOME)
                             }
-                        }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
-                    }
+                            webViews[tab] = this
+                            CefriumBrowserRegistry.register(this)
+                            loadUrl(IG_CREATE_HOME)
+                            surfaceContainer
+                        }
+                    }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
                 }
+            }
                 // Floating launcher over the bottom-right of the webpage.
                 Button(
                     onClick = {
@@ -464,7 +418,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
                 ) { Text("OPEN REAL PROXY", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
-        }
 
         Column(Modifier.fillMaxWidth().background(
             Brush.verticalGradient(listOf(Color(0xFF102D58), Color(0xFF071A3D)))
