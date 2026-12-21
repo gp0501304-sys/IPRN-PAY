@@ -1140,7 +1140,19 @@ private fun UsersScreen(onBack: () -> Unit) {
     fun saveUserChange(uid: String, fields: Map<String, Any>, message: String, after: () -> Unit = {}) {
         busy = true
         db.collection("users").document(uid).update(fields)
-            .addOnSuccessListener { busy = false; notice = message; after(); refresh() }
+            .addOnSuccessListener {
+                busy = false
+                val newStatus = fields["status"] as? String
+                val newName = fields["fullName"] as? String
+                users = users.map { user ->
+                    if (user.uid == uid) user.copy(
+                        name = newName ?: user.name,
+                        status = newStatus ?: user.status
+                    ) else user
+                }
+                notice = message
+                after()
+            }
             .addOnFailureListener { busy = false; notice = it.localizedMessage ?: "Could not update user." }
     }
     LaunchedEffect(Unit) { loadRequests(Source.CACHE); loadUsers(Source.CACHE) }
@@ -1150,13 +1162,15 @@ private fun UsersScreen(onBack: () -> Unit) {
             notice = ""
         }
     }
-    DisposableEffect(users.map { it.uid }) {
-        val regs=users.map { u ->
-            db.collection("presence").document(u.uid).addSnapshotListener { snap, _ ->
-                online=if(snap?.getBoolean("online")==true) online+u.uid else online-u.uid
+    DisposableEffect(Unit) {
+        // One shared query listener replaces one listener per registered user.
+        // Only online presence documents are downloaded and tracked.
+        val registration = db.collection("presence")
+            .whereEqualTo("online", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) online = snapshot?.documents?.map { it.id }?.toSet().orEmpty()
             }
-        }
-        onDispose { regs.forEach { it.remove() } }
+        onDispose { registration.remove() }
     }
     Column(Modifier.fillMaxSize().background(Pale).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -1171,8 +1185,19 @@ private fun UsersScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(bottom=8.dp).background(Color.White,RoundedCornerShape(15.dp)).padding(12.dp)) {
                 Text(q.name,color=Navy,fontWeight=FontWeight.Bold);Text(q.email+"  "+q.mobile,color=Muted,fontSize=10.sp);StatusPill(q.status)
                 if(q.status=="pending") Row {
-                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","approved").addOnSuccessListener{notice="Approved. Use ADD USER to create login.";refresh()}}){Text("APPROVE")}
-                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","rejected").addOnSuccessListener{refresh()}}){Text("REJECT")}
+                    TextButton(onClick={
+                        db.collection("accountRequests").document(q.id).update("status","approved")
+                            .addOnSuccessListener {
+                                requests = requests.map { item -> if (item.id == q.id) item.copy(status = "approved") else item }
+                                notice = "Approved. Use ADD USER to create login."
+                            }
+                    }){Text("APPROVE")}
+                    TextButton(onClick={
+                        db.collection("accountRequests").document(q.id).update("status","rejected")
+                            .addOnSuccessListener {
+                                requests = requests.map { item -> if (item.id == q.id) item.copy(status = "rejected") else item }
+                            }
+                    }){Text("REJECT")}
                 }
             }
         }
@@ -1200,13 +1225,20 @@ private fun UsersScreen(onBack: () -> Unit) {
                     TextButton(onClick={target=u;edit=u.name}){Text("EDIT NAME")}
                     TextButton(onClick={
                         warn=u;wt="";wm="";enabled=true;mode="temporary";mins="60"
-                        db.collection("userWarnings").document(u.uid).get().addOnSuccessListener { saved ->
+                        val warningRef = db.collection("userWarnings").document(u.uid)
+                        fun applySavedWarning(saved: DocumentSnapshot) {
                             wt=saved.getString("title")?:""
                             wm=saved.getString("message")?:""
                             enabled=saved.getBoolean("enabled")?:true
                             mode=saved.getString("mode")?:"temporary"
                             val expiry=saved.getLong("expiresAt")
                             if(expiry!=null) mins=(((expiry-System.currentTimeMillis()).coerceAtLeast(60000L))/60000L).toString()
+                        }
+                        warningRef.get(Source.CACHE).addOnSuccessListener { cached ->
+                            if (cached.exists()) applySavedWarning(cached)
+                            else warningRef.get(Source.SERVER).addOnSuccessListener { applySavedWarning(it) }
+                        }.addOnFailureListener {
+                            warningRef.get(Source.SERVER).addOnSuccessListener(::applySavedWarning)
                         }
                     }){Text("WARNING ⚠️")}
                 }
@@ -1250,7 +1282,7 @@ private fun UsersScreen(onBack: () -> Unit) {
                             )).addOnSuccessListener {
                                 secondaryAuth.signOut(); secondaryApp.delete()
                                 busy = false; notice = "User account created."
-                                add = false; nm = ""; em = ""; pw = ""; refresh()
+                                add = false; nm = ""; em = ""; pw = ""; loadUsers(Source.SERVER)
                             }.addOnFailureListener { error ->
                                 result.user?.delete()?.addOnCompleteListener {
                                     secondaryAuth.signOut(); secondaryApp.delete()
@@ -1387,14 +1419,27 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
     val context = LocalContext.current
 
     LaunchedEffect(uid) {
-        db.collection("privateClientApiConfigs").document(uid).get()
-            .addOnSuccessListener { doc ->
-                token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
-                loaded = true
+        fun applyConfig(doc: DocumentSnapshot) {
+            token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
+            loaded = true
+        }
+        db.collection("privateClientApiConfigs").document(uid).get(Source.CACHE)
+            .addOnSuccessListener { cached ->
+                if (cached.exists()) applyConfig(cached)
+                else db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER)
+                    .addOnSuccessListener { applyConfig(it) }
+                    .addOnFailureListener {
+                        loaded = true
+                        message = it.localizedMessage ?: "Could not load saved API configuration."
+                    }
             }
             .addOnFailureListener {
-                loaded = true
-                message = it.localizedMessage ?: "Could not load saved API configuration."
+                db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER)
+                    .addOnSuccessListener { applyConfig(it) }
+                    .addOnFailureListener { error ->
+                        loaded = true
+                        message = error.localizedMessage ?: "Could not load saved API configuration."
+                    }
             }
     }
 
@@ -1791,15 +1836,14 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
     var refreshing by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf("") }
 
-    fun refreshBalances(targets: List<AdminPaymentClient>) {
+    fun refreshBalances(targets: List<AdminPaymentClient>, source: Source = Source.CACHE) {
         if (refreshing) return
         refreshing = true
         if (targets.isEmpty()) { refreshing = false; return }
         var completed = 0
         targets.forEach { client ->
             balances = balances + (client.uid to "FETCHING SAVED CLIENT API…")
-            db.collection("privateClientApiConfigs").document(client.uid).get(Source.SERVER)
-                .addOnSuccessListener { config ->
+            fun applyConfig(config: DocumentSnapshot) {
                     val token = if (config.getBoolean("enabled") == true) config.getString("token").orEmpty() else ""
                     if (token.isBlank()) {
                         balances = balances + (client.uid to "API NOT CONNECTED")
@@ -1830,10 +1874,31 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                         }
                     }
                 }
-                .addOnFailureListener {
-                    balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
-                    completed += 1
-                    if (completed == targets.size) refreshing = false
+                val configRef = db.collection("privateClientApiConfigs").document(client.uid)
+                if (source == Source.SERVER) {
+                    configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                        .addOnFailureListener {
+                            balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
+                            completed += 1
+                            if (completed == targets.size) refreshing = false
+                        }
+                } else {
+                    configRef.get(Source.CACHE).addOnSuccessListener { cached ->
+                        if (cached.exists()) applyConfig(cached)
+                        else configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                            .addOnFailureListener {
+                                balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
+                                completed += 1
+                                if (completed == targets.size) refreshing = false
+                            }
+                    }.addOnFailureListener {
+                        configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                            .addOnFailureListener {
+                                balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
+                                completed += 1
+                                if (completed == targets.size) refreshing = false
+                            }
+                    }
                 }
         }
     }
@@ -1855,7 +1920,7 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                 clients = loaded
                 loading = false
                 if (source == Source.CACHE && snapshot.isEmpty()) loadClients(Source.SERVER)
-                else refreshBalances(loaded)
+                else refreshBalances(loaded, source)
             }
             .addOnFailureListener { error ->
                 loading = false
