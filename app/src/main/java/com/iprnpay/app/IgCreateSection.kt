@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 
 private const val IG_CREATE_HOME = "https://business.facebook.com/"
 private const val IG_CREATE_MAX_TABS = 10
@@ -116,7 +117,30 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
+    // Every tab receives a never-reused profile name. Closing a tab deletes that profile.
+    val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
+        put(1, "iprn_ig_${UUID.randomUUID()}")
+    } }
+    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, "Android Phone") } }
+    var deviceMenu by remember { mutableStateOf(false) }
     val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
+
+    val devicePresets = listOf("Android Phone", "Android Tablet", "iPhone Safari", "Desktop Chrome")
+    fun applyDevicePreset(view: WebView, preset: String) {
+        val ua = when (preset) {
+            "Android Tablet" -> "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            "iPhone Safari" -> "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            "Desktop Chrome" -> "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            else -> "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        }
+        view.settings.userAgentString = ua
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = preset == "Desktop Chrome" || preset == "Android Tablet"
+        view.settings.textZoom = 100
+        view.setInitialScale(if (preset == "Desktop Chrome") 75 else 0)
+        view.settings.javaScriptEnabled = true
+        view.settings.domStorageEnabled = true
+    }
 
     var token by remember(uid) { mutableStateOf("") }
     var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
@@ -205,6 +229,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             hiddenListener?.remove()
             webViews.values.toList().forEach { view -> view.stopLoading(); view.destroy() }
             webViews.clear()
+            if (multiProfileSupported) tabProfiles.values.toSet().forEach { profile ->
+                runCatching { WebViewCompat.deleteProfile(profile) }
+            }
+            tabProfiles.clear()
         }
     }
 
@@ -259,6 +287,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         Text("TAB $tab", color = Color.White, fontSize = 12.sp)
                         if (tabs.size > 1) IconButton(onClick = {
                             webViews.remove(tab)?.let { it.stopLoading(); it.destroy() }
+                            val oldProfile = tabProfiles.remove(tab)
+                            if (oldProfile != null && multiProfileSupported) {
+                                runCatching { WebViewCompat.deleteProfile(oldProfile) }
+                            }
+                            tabDevices.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
                         }, modifier = Modifier.size(24.dp)) {
@@ -269,9 +302,28 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
             if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
+                tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
+                tabDevices[next] = "Android Phone"
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.Add, "Add tab", tint = Color(0xFFFFD36A))
+                Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
+            }
+            Box {
+                TextButton(onClick = { deviceMenu = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+                    Text("DEVICE: ${tabDevices[selectedTab] ?: "Android Phone"}", color = Color(0xFFFFD36A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(expanded = deviceMenu, onDismissRequest = { deviceMenu = false }) {
+                    devicePresets.forEach { preset ->
+                        DropdownMenuItem(text = { Text(preset) }, onClick = {
+                            tabDevices[selectedTab] = preset
+                            webViews[selectedTab]?.let { view ->
+                                applyDevicePreset(view, preset)
+                                view.reload()
+                            }
+                            deviceMenu = false
+                        })
+                    }
+                }
             }
         }
 
@@ -286,13 +338,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     key(tab) {
                         AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                             WebView(ctx).apply {
-                                WebViewCompat.setProfile(this, "iprn_ig_create_tab_$tab")
+                                val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
+                                WebViewCompat.setProfile(this, profileName)
                                 setBackgroundColor(AColor.WHITE)
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
                                 settings.loadsImagesAutomatically = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
+                                applyDevicePreset(this, tabDevices[tab] ?: "Android Phone")
                                 settings.javaScriptCanOpenWindowsAutomatically = false
                                 settings.setSupportMultipleWindows(false)
                                 webViewClient = WebViewClient()
