@@ -426,6 +426,8 @@ private fun DashboardScreen(
             if (selectedTab == 1) {
                 PanelScreen(isAdmin = isAdmin, uid = currentUid, desktopMode = desktopMode,
                     onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
+            } else if (selectedTab == 2) {
+                IgCreateSection(uid = currentUid, isAdmin = isAdmin)
             } else {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) {
