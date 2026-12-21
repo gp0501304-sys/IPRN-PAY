@@ -50,6 +50,8 @@ private val Blue = Color(0xFF1459B2)
 private val Gold = Color(0xFFFFC857)
 private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
+private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+private const val MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 private val auth by lazy { FirebaseAuth.getInstance() }
 // Firestore Android keeps a persistent on-device disk cache by default.
 // Cache-first screens use Source.CACHE; manual refreshes use Source.SERVER.
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen { LOGIN, REQUEST, DASHBOARD, USERS }
 private data class PanelSite(val id: String, val name: String, val url: String, val locked: Boolean, val isDefault: Boolean)
+private data class PanelUser(val uid: String, val name: String, val email: String)
 private data class AccountRequest(val id: String, val name: String, val mobile: String, val email: String, val message: String, val status: String)
 
 @Composable
@@ -455,11 +458,14 @@ private fun DashboardScreen(
 @Composable
 private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modifier) {
     var sites by remember { mutableStateOf<List<PanelSite>>(emptyList()) }
+    var panelUsers by remember { mutableStateOf<List<PanelUser>>(emptyList()) }
+    var selectedPanelUserUid by remember { mutableStateOf("") }
+    var showUserPicker by remember { mutableStateOf(false) }
+    var makeDefaultOnAdd by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf("https://panel.phonyva.com/") }
     var defaultUrl by remember { mutableStateOf("https://panel.phonyva.com/") }
     var siteName by remember { mutableStateOf("") }
     var siteUrl by remember { mutableStateOf("") }
-    var targetUid by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
@@ -516,9 +522,29 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
         loadUserPanel(source)
     }
 
+    fun loadAssignableUsers(source: Source) {
+        db.collection("users").limit(100).get(source)
+            .addOnSuccessListener { snapshot ->
+                panelUsers = snapshot.documents.filter { it.getString("role")?.lowercase() != "admin" }
+                    .map { doc -> PanelUser(doc.id, doc.getString("fullName") ?: doc.getString("name") ?: doc.getString("email") ?: "USER", doc.getString("email") ?: "") }
+                if (source == Source.CACHE && snapshot.isEmpty()) loadAssignableUsers(Source.SERVER)
+            }
+            .addOnFailureListener { error ->
+                if (source == Source.CACHE) loadAssignableUsers(Source.SERVER)
+                else notice = error.localizedMessage ?: "COULD NOT LOAD CLIENT LIST"
+            }
+    }
+
     LaunchedEffect(uid) {
         // Open cached website settings immediately; sync from the server on manual refresh.
         loadPanelData(Source.CACHE)
+    }
+
+    LaunchedEffect(notice) {
+        if (notice.isNotBlank()) {
+            delay(4000)
+            notice = ""
+        }
     }
 
     DisposableEffect(Unit) {
@@ -534,6 +560,10 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                     settings.loadsImagesAutomatically = true
                     settings.useWideViewPort = desktopMode
                     settings.loadWithOverviewMode = desktopMode
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                     webViewClient = WebViewClient()
                     loadUrl(currentUrl)
                     webViewRef = this
@@ -542,11 +572,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
             update = { view ->
                 view.settings.useWideViewPort = desktopMode
                 view.settings.loadWithOverviewMode = desktopMode
-                view.settings.userAgentString = if (desktopMode) {
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                } else {
-                    "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                }
+                view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                 if (view.url != currentUrl) view.loadUrl(currentUrl)
             },
             modifier = Modifier.fillMaxSize()
@@ -554,7 +580,10 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
 
         if (isAdmin) {
             FilledTonalIconButton(
-                onClick = { showAdmin = !showAdmin },
+                onClick = {
+                    showAdmin = !showAdmin
+                    if (!showAdmin) loadAssignableUsers(Source.CACHE)
+                },
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(42.dp)
             ) { Icon(Icons.Default.Settings, contentDescription = "WEBSITE SETTINGS", tint = Blue) }
         }
@@ -571,16 +600,55 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                 Text("WEBSITE MANAGEMENT", color = Navy, fontWeight = FontWeight.ExtraBold)
                 OutlinedTextField(siteName, { siteName = it }, label = { Text("WEBSITE NAME") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(siteUrl, { siteUrl = it }, label = { Text("HTTPS WEBSITE URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = makeDefaultOnAdd, onCheckedChange = { makeDefaultOnAdd = it })
+                    Text("SET AS DEFAULT WEBSITE", color = Navy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
                 Button(onClick = {
                     val clean = siteUrl.trim()
-                    if (siteName.isBlank() || !clean.startsWith("https://")) notice = "ENTER A NAME AND VALID HTTPS URL"
-                    else db.collection("panelWebsites").add(mapOf("name" to siteName.trim().uppercase(), "url" to clean, "locked" to false, "isDefault" to false, "createdAt" to FieldValue.serverTimestamp()))
-                        .addOnSuccessListener { siteName = ""; siteUrl = ""; notice = "WEBSITE ADDED"; loadPanelData(Source.SERVER) }
-                        .addOnFailureListener { notice = it.localizedMessage ?: "COULD NOT ADD WEBSITE" }
+                    val parsed = android.net.Uri.parse(clean)
+                    if (siteName.isBlank() || parsed.scheme != "https" || parsed.host.isNullOrBlank()) {
+                        notice = "ENTER A NAME AND VALID HTTPS URL"
+                    } else {
+                        val newSite = mapOf("name" to siteName.trim().uppercase(), "url" to clean, "locked" to false, "isDefault" to makeDefaultOnAdd, "createdAt" to FieldValue.serverTimestamp())
+                        db.collection("panelWebsites").add(newSite)
+                            .addOnSuccessListener { created ->
+                                if (makeDefaultOnAdd) {
+                                    val batch = db.batch()
+                                    sites.forEach { old -> batch.update(db.collection("panelWebsites").document(old.id), "isDefault", false) }
+                                    batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to clean, "defaultName" to siteName.trim().uppercase()))
+                                    batch.update(created, "isDefault", true)
+                                    batch.commit().addOnSuccessListener {
+                                        notice = "WEBSITE ADDED AND SET AS DEFAULT"
+                                        siteName = ""; siteUrl = ""; makeDefaultOnAdd = false
+                                        loadPanelData(Source.SERVER)
+                                    }.addOnFailureListener { error -> notice = error.localizedMessage ?: "WEBSITE ADDED, BUT DEFAULT UPDATE FAILED"; loadPanelData(Source.SERVER) }
+                                } else {
+                                    notice = "WEBSITE ADDED"
+                                    siteName = ""; siteUrl = ""
+                                    loadPanelData(Source.SERVER)
+                                }
+                            }
+                            .addOnFailureListener { notice = it.localizedMessage ?: "COULD NOT ADD WEBSITE" }
+                    }
                 }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                     Icon(Icons.Default.Add, null); Text(" ADD WEBSITE")
                 }
-                OutlinedTextField(targetUid, { targetUid = it }, label = { Text("USER UID FOR INDIVIDUAL WEBSITE") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Box {
+                    OutlinedButton(onClick = { showUserPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(panelUsers.firstOrNull { it.uid == selectedPanelUserUid }?.let { if (it.email.isBlank()) it.name else "${it.name} • ${it.email}" } ?: "SELECT CLIENT", modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Select client")
+                    }
+                    DropdownMenu(expanded = showUserPicker, onDismissRequest = { showUserPicker = false }) {
+                        panelUsers.forEach { client ->
+                            DropdownMenuItem(
+                                text = { Column { Text(client.name); if (client.email.isNotBlank()) Text(client.email, fontSize = 10.sp, color = Muted) } },
+                                onClick = { selectedPanelUserUid = client.uid; showUserPicker = false }
+                            )
+                        }
+                        if (panelUsers.isEmpty()) DropdownMenuItem(text = { Text("NO CLIENTS FOUND") }, onClick = { showUserPicker = false }, enabled = false)
+                    }
+                }
                 sites.forEach { site ->
                     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -603,9 +671,10 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                                     .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
                             }) { Text("MAKE DEFAULT", fontSize = 9.sp) }
                             TextButton(onClick = {
-                                if (targetUid.isBlank()) notice = "ENTER USER UID FIRST"
-                                else db.collection("users").document(targetUid.trim()).update("panelUrl", site.url)
-                                    .addOnSuccessListener { notice = "WEBSITE ASSIGNED"; loadPanelData(Source.SERVER) }
+                                val selectedClient = panelUsers.firstOrNull { it.uid == selectedPanelUserUid }
+                                if (selectedClient == null) notice = "SELECT A CLIENT FIRST"
+                                else db.collection("users").document(selectedClient.uid).update("panelUrl", site.url)
+                                    .addOnSuccessListener { notice = "WEBSITE ASSIGNED TO ${selectedClient.name.uppercase()}"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "ASSIGNMENT FAILED" }
                             }) { Text("SET FOR USER", fontSize = 9.sp) }
                             TextButton(onClick = {
@@ -680,12 +749,12 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                         webViewRef?.let { web ->
                             web.settings.useWideViewPort = desktopMode
                             web.settings.loadWithOverviewMode = desktopMode
-                            web.settings.userAgentString = if (desktopMode) {
-                                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                            } else {
-                                "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                            }
-                            web.reload()
+                            web.settings.setSupportZoom(true)
+                            web.settings.builtInZoomControls = true
+                            web.settings.displayZoomControls = false
+                            web.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+                            web.settings.textZoom = 100
+                            web.post { web.reload() }
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
@@ -774,6 +843,12 @@ private fun UsersScreen(onBack: () -> Unit) {
             .addOnFailureListener { busy = false; notice = it.localizedMessage ?: "Could not update user." }
     }
     LaunchedEffect(Unit) { loadRequests(Source.CACHE); loadUsers(Source.CACHE) }
+    LaunchedEffect(notice) {
+        if (notice.isNotBlank()) {
+            delay(4000)
+            notice = ""
+        }
+    }
     DisposableEffect(users.map { it.uid }) {
         val regs=users.map { u ->
             db.collection("presence").document(u.uid).addSnapshotListener { snap, _ ->
@@ -810,6 +885,17 @@ private fun UsersScreen(onBack: () -> Unit) {
                 }
                 StatusPill(u.status)
                 Row {
+                    TextButton(onClick = {
+                        val userEmail = u.email.trim()
+                        if (userEmail.isBlank()) notice = "THIS USER HAS NO REGISTERED EMAIL ADDRESS"
+                        else {
+                            busy = true
+                            auth.sendPasswordResetEmail(userEmail).addOnCompleteListener { task ->
+                                busy = false
+                                notice = if (task.isSuccessful) "PASSWORD RESET EMAIL SENT TO $userEmail" else (task.exception?.localizedMessage ?: "COULD NOT SEND PASSWORD RESET EMAIL")
+                            }
+                        }
+                    }) { Text("RESET PASSWORD") }
                     TextButton(onClick={target=u;edit=u.name}){Text("EDIT NAME")}
                     TextButton(onClick={
                         warn=u;wt="";wm="";enabled=true;mode="temporary";mins="60"
