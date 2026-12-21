@@ -428,8 +428,11 @@ private fun DashboardScreen(
                     onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
             } else {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (selectedTab == 0 || selectedTab == 3 || selectedTab == 4) {
+                    if (selectedTab == 0 || selectedTab == 4) {
                         PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                    }
+                    if (selectedTab == 3) {
+                        MyNumbersSection(uid = currentUid)
                     }
                     if (isAdmin && selectedTab == 5) {
                         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
