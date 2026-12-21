@@ -90,6 +90,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     var announcementEnabled by remember { mutableStateOf(false) }
     var profileInfo by remember { mutableStateOf("ANDROID PHONE • ENGLISH (US)") }
     var initialUrl by remember(uid) { mutableStateOf(IG_HOME) }
+    var urlReady by remember(uid) { mutableStateOf(false) }
     var countryFilter by remember { mutableStateOf("All countries") }
     var countryMenu by remember { mutableStateOf(false) }
 
@@ -316,7 +317,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             while(isActive) { delay(12000); fetchOtp() }
         }
     }
-    LaunchedEffect(initialUrl) { if(tabs.isEmpty()) addTab() }
+    LaunchedEffect(urlReady) { if(urlReady && tabs.isEmpty()) addTab() }
     DisposableEffect(Unit) { onDispose { tabs.forEach { it.web.stopLoading(); it.web.destroy() } } }
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F5FB))) {
