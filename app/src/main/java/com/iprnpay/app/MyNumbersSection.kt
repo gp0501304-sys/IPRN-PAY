@@ -251,6 +251,17 @@ internal fun MyNumbersSection(uid: String) {
                         maxLines = 1, fontSize = 9.sp, color = numbersBlue)
                 }
             }
+            Box(Modifier.weight(0.75f)) {
+                Surface(onClick = { showSaveFilterMenu = true },
+                    modifier = Modifier.fillMaxWidth().height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
+                    color = Color.White, shape = RoundedCornerShape(20.dp)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("SAVE", fontSize = 9.sp, color = numbersBlue) }
+                }
+                DropdownMenu(expanded = showSaveFilterMenu, onDismissRequest = { showSaveFilterMenu = false }) {
+                    DropdownMenuItem(text = { Text("Save current filter") }, onClick = { showSaveFilterMenu = false; showSaveFilter = true })
+                    DropdownMenuItem(text = { Text("Saved filters") }, onClick = { showSaveFilterMenu = false; showSavedFilters = true })
+                }
+            }
             Box(Modifier.weight(1f)) {
                 Surface(
                     onClick = { showFilterMenu = true },
@@ -265,17 +276,6 @@ internal fun MyNumbersSection(uid: String) {
                     listOf("All numbers", "Normal numbers", "Hidden numbers", "SMS received", "No SMS yet", "Identified").forEach { option ->
                         DropdownMenuItem(text = { Text(option) }, onClick = { smsFilter = option; showFilterMenu = false })
                     }
-                }
-            }
-            Box(Modifier.weight(0.75f)) {
-                Surface(onClick = { showSaveFilterMenu = true },
-                    modifier = Modifier.fillMaxWidth().height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
-                    color = Color.White, shape = RoundedCornerShape(20.dp)) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("SAVE", fontSize = 9.sp, color = numbersBlue) }
-                }
-                DropdownMenu(expanded = showSaveFilterMenu, onDismissRequest = { showSaveFilterMenu = false }) {
-                    DropdownMenuItem(text = { Text("Save current filter") }, onClick = { showSaveFilterMenu = false; showSaveFilter = true })
-                    DropdownMenuItem(text = { Text("Saved filters") }, onClick = { showSaveFilterMenu = false; showSavedFilters = true })
                 }
             }
         }
