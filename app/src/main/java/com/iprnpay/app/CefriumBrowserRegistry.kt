@@ -16,24 +16,46 @@ internal fun Context.findActivity(): Activity? {
     return current as? Activity
 }
 
-/** Tracks embedded Chromium instances so Activity pause/resume reaches every live browser. */
+/** Tracks embedded Chromium instances so Activity lifecycle and tab visibility reach each browser. */
 internal object CefriumBrowserRegistry {
     private val browsers = Collections.newSetFromMap(WeakHashMap<CefriumBrowser, Boolean>())
+    private val visibility = WeakHashMap<CefriumBrowser, Boolean>()
+    private var activityResumed = true
 
     @Synchronized fun register(browser: CefriumBrowser) {
         browsers.add(browser)
+        visibility[browser] = true
+    }
+
+    @Synchronized fun setVisible(browser: CefriumBrowser, visible: Boolean) {
+        if (browser.isClosed()) return
+        val previous = visibility[browser]
+        if (previous == visible) return
+        visibility[browser] = visible
+        val shouldShow = visible && activityResumed
+        browser.setPageVisible(shouldShow)
+        browser.setFocus(shouldShow)
+        if (shouldShow) browser.onResume() else browser.suspendMedia()
     }
 
     @Synchronized fun release(browser: CefriumBrowser) {
         browsers.remove(browser)
+        visibility.remove(browser)
         if (!browser.isClosed()) browser.close()
     }
 
     @Synchronized fun onPause() {
+        activityResumed = false
         browsers.toList().forEach { if (!it.isClosed()) it.onPause() }
     }
 
     @Synchronized fun onResume() {
-        browsers.toList().forEach { if (!it.isClosed()) it.onResume() }
+        activityResumed = true
+        browsers.toList().forEach { browser ->
+            if (!browser.isClosed()) {
+                if (visibility[browser] == false) browser.setPageVisible(false)
+                else browser.onResume()
+            }
+        }
     }
 }
