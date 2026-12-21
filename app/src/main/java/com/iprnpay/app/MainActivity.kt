@@ -581,8 +581,9 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
         if (isAdmin) {
             FilledTonalIconButton(
                 onClick = {
-                    showAdmin = !showAdmin
-                    if (!showAdmin) loadAssignableUsers(Source.CACHE)
+                    val openingSettings = !showAdmin
+                    showAdmin = openingSettings
+                    if (openingSettings) loadAssignableUsers(Source.CACHE)
                 },
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(42.dp)
             ) { Icon(Icons.Default.Settings, contentDescription = "WEBSITE SETTINGS", tint = Blue) }
