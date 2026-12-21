@@ -56,6 +56,27 @@ private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
 private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 private const val MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
+    view.settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        loadsImagesAutomatically = true
+        useWideViewPort = true
+        loadWithOverviewMode = desktopMode
+        layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
+        setSupportZoom(true)
+        builtInZoomControls = true
+        displayZoomControls = false
+        textZoom = 100
+        userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+    }
+    // Keep the same WebView cookie store/session when switching desktop and mobile modes.
+    android.webkit.CookieManager.getInstance().apply {
+        setAcceptCookie(true)
+        setAcceptThirdPartyCookies(view, true)
+    }
+}
 private val auth by lazy { FirebaseAuth.getInstance() }
 // Firestore Android keeps a persistent on-device disk cache by default.
 // Cache-first screens use Source.CACHE; manual refreshes use Source.SERVER.
@@ -610,29 +631,36 @@ private fun PanelScreen(
         AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadsImagesAutomatically = true
-                        // Request a true desktop CSS viewport when desktop mode is enabled.
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = desktopMode
-                        settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
-                        settings.setSupportZoom(true)
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.textZoom = 100
-                        settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
-                        webViewClient = WebViewClient()
+                        configurePanelWebView(this, desktopMode)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                super.onPageFinished(view, url)
+                                if (view.settings.userAgentString == DESKTOP_USER_AGENT) {
+                                    // Match OTP PAY's desktop-style fixed-width page layout.
+                                    // This runs after each navigation because many sites overwrite viewport metadata.
+                                    val desktopViewportScript = """
+                                        (function() {
+                                            var meta = document.querySelector('meta[name="viewport"]');
+                                            if (!meta) {
+                                                meta = document.createElement('meta');
+                                                meta.name = 'viewport';
+                                                document.head.appendChild(meta);
+                                            }
+                                            meta.setAttribute('content', 'width=1280, initial-scale=1.0');
+                                            document.documentElement.style.minWidth = '1280px';
+                                            if (document.body) document.body.style.minWidth = '1280px';
+                                        })();
+                                    """.trimIndent()
+                                    view.evaluateJavascript(desktopViewportScript, null)
+                                }
+                            }
+                        }
                         webViewRef = this
                         loadUrl(currentUrl)
                     }
                 },
                 update = { view ->
-                    view.settings.useWideViewPort = true
-                    view.settings.loadWithOverviewMode = desktopMode
-                    view.settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
-                    view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
-                    view.settings.textZoom = 100
+                    configurePanelWebView(view, desktopMode)
                     if (appliedDesktopMode != desktopMode) {
                         appliedDesktopMode = desktopMode
                         view.loadUrl(view.url ?: currentUrl)
