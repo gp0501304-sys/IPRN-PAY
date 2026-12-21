@@ -574,6 +574,7 @@ private fun PanelScreen(
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var chromiumBrowserRef by remember { mutableStateOf<CefriumBrowser?>(null) }
+    val latestDesktopMode = rememberUpdatedState(desktopMode)
 
     // Consume Android Back while this browser tab is active so it never exits
     // to Login. Navigate only this WebView's own history when one exists.
