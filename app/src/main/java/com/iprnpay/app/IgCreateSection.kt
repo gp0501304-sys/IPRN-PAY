@@ -151,6 +151,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     var hidden by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     var selectedNumber by remember(uid) { mutableIntStateOf(0) }
     var filter by remember(uid) { mutableStateOf("All numbers") }
+    var selectedCountry by remember(uid) { mutableStateOf("") }
     var otp by remember(uid) { mutableStateOf("") }
     var apiMessage by remember(uid) { mutableStateOf("") }
     var loading by remember(uid) { mutableStateOf(false) }
@@ -242,12 +243,16 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
     }
 
+    val availableCountries = numbers.filter { it.countryCode.isNotBlank() }
+        .distinctBy { it.countryCode }.sortedBy { it.countryCode }
     val visibleNumbers = numbers.filter { n ->
-        docId(n.number) !in hidden && when (filter) {
-            "SMS received" -> n.smsReceived
-            "No SMS yet" -> !n.smsReceived
-            else -> true
-        }
+        docId(n.number) !in hidden &&
+            (selectedCountry.isBlank() || n.countryCode == selectedCountry) &&
+            when (filter) {
+                "SMS received" -> n.smsReceived
+                "No SMS yet" -> !n.smsReceived
+                else -> true
+            }
     }
     val current = visibleNumbers.getOrNull(selectedNumber)
     LaunchedEffect(current?.number, token) {
@@ -364,30 +369,48 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
 
         Column(Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(Color(0xFFEAF3FF), Color(0xFFD6E8FF)))
-        ).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Brush.verticalGradient(listOf(Color(0xFF102D58), Color(0xFF071A3D)))
+        ).border(1.dp, Color(0xFF315B91), RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(current?.countryCode.orEmpty(), color = Color(0xFF1459B2), fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.weight(1f), maxLines = 1)
+                Text("NUMBER & OTP", color = Color(0xFFFFD36A), fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Box {
-                    Surface(onClick = { filterMenu = true }, color = Color(0xFFE2EAF7), shape = RoundedCornerShape(9.dp)) {
-                        Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.FilterList, null, tint = Color(0xFF1459B2), modifier = Modifier.size(15.dp))
-                            Text("FILTER", color = Color(0xFF1459B2), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Surface(onClick = { filterMenu = true }, color = Color(0xFF214879), shape = RoundedCornerShape(7.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF5279A8))) {
+                        Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.FilterList, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Text(selectedCountry.ifBlank { "FILTER" }, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                        Text("SMS FILTER", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         listOf("All numbers", "SMS received", "No SMS yet").forEach { option ->
                             DropdownMenuItem(text = { Text(option) }, onClick = {
                                 filter = option; selectedNumber = 0; filterMenu = false
                             })
                         }
+                        if (availableCountries.isNotEmpty()) {
+                            Divider()
+                            Text("COUNTRY", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            availableCountries.forEach { country ->
+                                DropdownMenuItem(text = {
+                                    Text("${country.countryCode}  ${country.country.ifBlank { country.countryCode }}")
+                                }, onClick = {
+                                    selectedCountry = country.countryCode
+                                    selectedNumber = 0
+                                    filterMenu = false
+                                })
+                            }
+                        }
                     }
                 }
             }
-            Text(current?.let { (if (it.countryCode.isNotBlank()) "${it.countryCode} " else "") + it.number } ?: "No matching number", color = Color(0xFF071A3D), fontSize = 25.sp,
+            Text(current?.let { (if (it.countryCode.isNotBlank()) "${it.countryCode} " else "") + it.number } ?: "No matching number",
+                color = Color.White, fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { current?.let { copy(it.number, "Phone number") } }, enabled = current != null,
@@ -413,14 +436,15 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("NEXT", fontSize = 9.sp) }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(otp.ifBlank { "Waiting for OTP..." }, color = if (otp.isBlank()) Color(0xFF71809A) else Color(0xFF071A3D),
+                Text(otp.ifBlank { "Waiting for OTP..." }, color = if (otp.isBlank()) Color(0xFF9CB4D4) else Color(0xFFFFD36A),
                     fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f), maxLines = 1)
                 OutlinedButton(onClick = { if (otp.isNotBlank()) copy(otp, "OTP") }, enabled = otp.isNotBlank(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFD36A), disabledContentColor = Color(0xFF71809A)),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp)) {
                     Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp)); Text("COPY", fontSize = 9.sp)
                 }
             }
-            if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF71809A), fontSize = 9.sp, maxLines = 1)
+            if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
         }
     }
 }
