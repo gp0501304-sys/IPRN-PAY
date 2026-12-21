@@ -1661,74 +1661,7 @@ private fun WithdrawalSection(uid: String, userName: String, isAdmin: Boolean) {
         }
 
         if (isAdmin) {
-            val pendingCount = requests.count { it.status.equals("pending", true) }
-            val paidCount = requests.count { it.status.equals("paid", true) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("TOTAL" to requests.size.toString(), "PENDING" to pendingCount.toString(), "PAID" to paidCount.toString()).forEach { item ->
-                    Column(Modifier.weight(1f).background(Color(0xFFF0F5FC), RoundedCornerShape(13.dp)).padding(10.dp)) {
-                        Text(item.first, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                        Text(item.second, color = Navy, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
-            if (requests.isEmpty()) {
-                Text("No withdrawal requests yet.", color = Muted, fontSize = 12.sp)
-            } else requests.forEach { item ->
-                Column(Modifier.fillMaxWidth().background(Color(0xFFF6F8FC), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(16.dp)).padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.userName, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("₹" + String.format(java.util.Locale.US, "%.2f", item.amount), color = Blue, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                        val statusColor = when (item.status.lowercase()) {
-                            "paid" -> Color(0xFF16804A)
-                            "approved" -> Color(0xFF1767B1)
-                            else -> Color(0xFFB87916)
-                        }
-                        Surface(color = statusColor.copy(alpha = .12f), shape = RoundedCornerShape(20.dp)) {
-                            Text(item.status.uppercase(), color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                        }
-                    }
-                    Text("PAY TO  •  " + item.paymentAddress, color = Muted, fontSize = 11.sp)
-                    Text("USER ID  •  " + item.userId, color = Muted, fontSize = 9.sp)
-                    if (item.status.equals("pending", true)) {
-                        Button(onClick = {
-                            db.collection("withdrawalRequests").document(item.id)
-                                .update("status", "approved", "approvedAt", FieldValue.serverTimestamp())
-                                .addOnSuccessListener { notice = "Withdrawal request approved." }
-                                .addOnFailureListener { notice = it.localizedMessage ?: "Could not approve request." }
-                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue),
-                            shape = RoundedCornerShape(12.dp)) {
-                            Text("APPROVE REQUEST", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (!item.status.equals("paid", true)) {
-                        Button(onClick = {
-                            val requestRef = db.collection("withdrawalRequests").document(item.id)
-                            requestRef.update("status", "paid", "paidAt", FieldValue.serverTimestamp())
-                                .addOnSuccessListener {
-                                    val notificationRef = db.collection("userNotifications").document(item.userId)
-                                        .collection("items").document()
-                                    notificationRef.set(mapOf(
-                                        "title" to "WITHDRAWAL PAID",
-                                        "message" to "You got paid.",
-                                        "type" to "withdrawal_paid",
-                                        "withdrawalId" to item.id,
-                                        "createdAt" to FieldValue.serverTimestamp()
-                                    )).addOnSuccessListener { notice = "Marked as paid. User notification sent." }
-                                        .addOnFailureListener { notice = "Marked paid, but notification could not be sent: " + (it.localizedMessage ?: "unknown error") }
-                                }
-                                .addOnFailureListener { notice = it.localizedMessage ?: "Could not mark request as paid." }
-                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16804A)),
-                            shape = RoundedCornerShape(12.dp)) {
-                            Text("MARK AS PAID  •  SEND “YOU GOT PAID.”", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
+            AdminClientPaymentsDashboard(requests = requests, onNotice = { notice = it })
         } else {
             Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF0A234A), Color(0xFF1766AE), Color(0xFF3B4B91))),
                 RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1824,3 +1757,242 @@ private fun WithdrawalSection(uid: String, userName: String, isAdmin: Boolean) {
     }
 }
 
+
+
+private data class AdminPaymentClient(
+    val uid: String,
+    val name: String,
+    val email: String,
+    val records: List<WithdrawalRecord>
+)
+
+@Composable
+private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNotice: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var clients by remember { mutableStateOf<List<AdminPaymentClient>>(emptyList()) }
+    var selectedUid by remember { mutableStateOf("") }
+    var balances by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf("") }
+
+    fun refreshBalances(targets: List<AdminPaymentClient>) {
+        if (refreshing) return
+        refreshing = true
+        if (targets.isEmpty()) { refreshing = false; return }
+        var completed = 0
+        targets.forEach { client ->
+            balances = balances + (client.uid to "FETCHING SAVED CLIENT API…")
+            db.collection("privateClientApiConfigs").document(client.uid).get(Source.SERVER)
+                .addOnSuccessListener { config ->
+                    val token = if (config.getBoolean("enabled") == true) config.getString("token").orEmpty() else ""
+                    if (token.isBlank()) {
+                        balances = balances + (client.uid to "API NOT CONNECTED")
+                        completed += 1
+                        if (completed == targets.size) refreshing = false
+                    } else {
+                        scope.launch {
+                            val result = try {
+                                val json = phonyvaApiGet(token, "balance")
+                                val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                                val values = mutableListOf<String>()
+                                for (i in 0 until data.length()) {
+                                    val item = data.optJSONObject(i) ?: continue
+                                    val currency = item.optString("currency", "").uppercase()
+                                    if (currency != "INR" && currency != "USD") continue
+                                    val available = item.optDouble("available", item.optString("available").toDoubleOrNull() ?: 0.0)
+                                    val processing = item.optDouble("processing", item.optString("processing").toDoubleOrNull() ?: 0.0)
+                                    val symbol = if (currency == "INR") "₹" else "$"
+                                    values.add(currency + " " + symbol + String.format(java.util.Locale.US, "%.2f", available + processing))
+                                }
+                                values.joinToString("  •  ").ifBlank { "NO BALANCE DATA" }
+                            } catch (error: Exception) {
+                                "BALANCE UNAVAILABLE"
+                            }
+                            balances = balances + (client.uid to result)
+                            completed += 1
+                            if (completed == targets.size) refreshing = false
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
+                    completed += 1
+                    if (completed == targets.size) refreshing = false
+                }
+        }
+    }
+
+    fun loadClients(source: Source) {
+        loading = true
+        db.collection("users").limit(200).get(source)
+            .addOnSuccessListener { snapshot ->
+                val loaded = snapshot.documents
+                    .filter { it.getString("role")?.lowercase() == "user" || it.getString("role")?.lowercase() == "client" }
+                    .map { doc ->
+                        AdminPaymentClient(
+                            doc.id,
+                            doc.getString("fullName") ?: doc.getString("name") ?: doc.getString("email") ?: "CLIENT",
+                            doc.getString("email").orEmpty(),
+                            emptyList()
+                        )
+                    }
+                clients = loaded
+                loading = false
+                if (source == Source.CACHE && snapshot.isEmpty()) loadClients(Source.SERVER)
+                else refreshBalances(loaded)
+            }
+            .addOnFailureListener { error ->
+                loading = false
+                if (source == Source.CACHE) loadClients(Source.SERVER)
+                else loadError = error.localizedMessage ?: "Could not load client accounts."
+            }
+    }
+
+    LaunchedEffect(Unit) { loadClients(Source.CACHE) }
+
+    val clientRows = clients.map { client ->
+        client.copy(records = requests.filter { it.userId == client.uid })
+    }
+    val selectedClient = clientRows.firstOrNull { it.uid == selectedUid }
+    val totalWithdrawn = requests.sumOf { it.amount }
+    val totalPaid = requests.filter { it.status.equals("paid", true) }.sumOf { it.amount }
+    val pendingCount = requests.count { it.status.equals("pending", true) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (selectedClient == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("CLIENT PAYMENT CENTRE", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Client-wise payment records and live Phonyva balances", color = Muted, fontSize = 10.sp)
+                }
+                IconButton(onClick = { loadClients(Source.SERVER) }, enabled = !loading) {
+                    Icon(Icons.Default.Refresh, "Refresh clients", tint = Blue)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(
+                    "CLIENTS" to clients.size.toString(),
+                    "WITHDRAWALS" to requests.size.toString(),
+                    "PENDING" to pendingCount.toString(),
+                    "PAID" to ("₹" + String.format(java.util.Locale.US, "%.0f", totalPaid))
+                ).forEachIndexed { index, item ->
+                    val colors = listOf(Color(0xFFEAF1FF), Color(0xFFFFF3DC), Color(0xFFF5EAFE), Color(0xFFE4F7EE))
+                    Column(Modifier.weight(1f).background(colors[index], RoundedCornerShape(12.dp)).padding(8.dp)) {
+                        Text(item.first, color = Muted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                        Text(item.second, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                }
+            }
+            Text("TOTAL WITHDRAWAL AMOUNT  •  ₹" + String.format(java.util.Locale.US, "%.2f", totalWithdrawn), color = Blue, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+            if (loading || refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loadError.isNotBlank()) Text(loadError, color = Color(0xFFB3261E), fontSize = 11.sp)
+            if (!loading && clientRows.isEmpty()) EmptyCard("No client accounts found.")
+            clientRows.forEachIndexed { index, client ->
+                val withdrawn = client.records.sumOf { it.amount }
+                val paid = client.records.filter { it.status.equals("paid", true) }.sumOf { it.amount }
+                val pending = client.records.count { it.status.equals("pending", true) }
+                val palette = listOf(
+                    listOf(Color(0xFF102B58), Color(0xFF246FC0)),
+                    listOf(Color(0xFF35205F), Color(0xFF7651A8)),
+                    listOf(Color(0xFF07544D), Color(0xFF168B80)),
+                    listOf(Color(0xFF6B351D), Color(0xFFB86C32))
+                )[index % 4]
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp))
+                        .background(Brush.linearGradient(palette))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(21.dp))
+                        .clickable { selectedUid = client.uid }.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                            Text(client.name.firstOrNull()?.uppercase() ?: "C", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(client.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                            Text(client.email.ifBlank { client.uid }, color = Color(0xFFDCE8FF), fontSize = 9.sp, maxLines = 1)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Color.White)
+                    }
+                    Column(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                        Text("PHONYVA BALANCE", color = Color(0xFFD5FBEA), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(balances[client.uid] ?: "LOADING CLIENT API…", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Read-only • fetched using the API saved by this client", color = Color(0xFFDCE8FF), fontSize = 8.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "TRANSACTIONS" to client.records.size.toString(),
+                            "WITHDRAWN" to ("₹" + String.format(java.util.Locale.US, "%.0f", withdrawn)),
+                            "PENDING" to pending.toString(),
+                            "TOTAL PAID" to ("₹" + String.format(java.util.Locale.US, "%.0f", paid))
+                        ).forEachIndexed { tile, item ->
+                            Column(Modifier.weight(1f).background(Color(0x26FFFFFF), RoundedCornerShape(10.dp)).padding(7.dp)) {
+                                Text(item.first, color = Color(0xFFDCE8FF), fontSize = 6.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(item.second, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                            }
+                        }
+                    }
+                    Text("TAP TO VIEW ALL TRANSACTIONS & WITHDRAWALS  →", color = Color(0xFFFFD77A), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (clients.isNotEmpty()) {
+                TextButton(onClick = { refreshBalances(clientRows) }, enabled = !refreshing) {
+                    Icon(Icons.Default.Refresh, null); Text("REFRESH ALL CLIENT PHONYVA BALANCES")
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selectedUid = "" }) { Icon(Icons.Default.ArrowBack, "Back", tint = Blue) }
+                Column(Modifier.weight(1f)) {
+                    Text(selectedClient.name, color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("CLIENT PAYMENT HISTORY", color = Muted, fontSize = 9.sp)
+                }
+            }
+            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0F766E))), RoundedCornerShape(18.dp)).padding(16.dp)) {
+                Text("LIVE PHONYVA BALANCE", color = Color(0xFFC7F9E7), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(balances[selectedClient.uid] ?: "NOT LOADED", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            Text("ALL TRANSACTIONS & WITHDRAWALS  •  " + selectedClient.records.size, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            if (selectedClient.records.isEmpty()) EmptyCard("This client has no withdrawal/payment records yet.")
+            selectedClient.records.forEach { item ->
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).border(1.dp, Color(0xFFE0E8F2), RoundedCornerShape(15.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("₹" + String.format(java.util.Locale.US, "%.2f", item.amount), color = Navy, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(item.createdAt?.toDate()?.let { java.text.DateFormat.getDateTimeInstance().format(it) } ?: "Date pending", color = Muted, fontSize = 9.sp)
+                        }
+                        StatusPill(item.status)
+                    }
+                    Text("PAY TO  •  " + item.paymentAddress, color = Muted, fontSize = 10.sp)
+                    if (item.status.equals("pending", true)) {
+                        Button(onClick = {
+                            db.collection("withdrawalRequests").document(item.id)
+                                .update("status", "approved", "approvedAt", FieldValue.serverTimestamp())
+                                .addOnSuccessListener { onNotice("Withdrawal request approved.") }
+                                .addOnFailureListener { onNotice(it.localizedMessage ?: "Could not approve request.") }
+                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue), shape = RoundedCornerShape(11.dp)) {
+                            Text("APPROVE REQUEST", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (!item.status.equals("paid", true)) {
+                        Button(onClick = {
+                            db.collection("withdrawalRequests").document(item.id)
+                                .update("status", "paid", "paidAt", FieldValue.serverTimestamp())
+                                .addOnSuccessListener {
+                                    db.collection("userNotifications").document(item.userId).collection("items").document().set(mapOf(
+                                        "title" to "WITHDRAWAL PAID", "message" to "You got paid.", "type" to "withdrawal_paid",
+                                        "withdrawalId" to item.id, "createdAt" to FieldValue.serverTimestamp()
+                                    )).addOnSuccessListener { onNotice("Marked as paid. User notification sent.") }
+                                        .addOnFailureListener { onNotice("Marked paid, but notification could not be sent.") }
+                                }.addOnFailureListener { onNotice(it.localizedMessage ?: "Could not mark request as paid.") }
+                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16804A)), shape = RoundedCornerShape(11.dp)) {
+                            Text("MARK AS PAID  •  SEND “YOU GOT PAID.”", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
