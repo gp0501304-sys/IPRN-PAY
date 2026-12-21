@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,7 +44,7 @@ private data class SavedNumberFilter(val id: String, val name: String, val query
 
 private val numbersNavy = Color(0xFF071A3D)
 private val numbersBlue = Color(0xFF1459B2)
-private val numbersMuted = Color(0xFF71809A)
+private val numbersMuted = Color(0xFF60738F)
 private const val NUMBERS_API = "https://panel.phonyva.com/api/v1/"
 private const val NUMBERS_PER_PAGE = 50
 
@@ -235,10 +236,10 @@ internal fun MyNumbersSection(uid: String) {
         verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("MY NUMBERS", color = numbersNavy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                Text("YOUR PHONYVA ALLOCATIONS", color = numbersMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("MY NUMBERS", color = numbersNavy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("YOUR PHONYVA ALLOCATIONS", color = numbersMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            Text("${numbers.size} loaded", color = numbersBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("${numbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(
@@ -302,11 +303,12 @@ internal fun MyNumbersSection(uid: String) {
                 val hidden = state["hidden"] == true
                 val identified = identifiedOverrides[docId] ?: (state["identified"] == true || prefs.getBoolean("identified_$docId", false))
                 val note = state["note"] as? String ?: ""
-                Column(Modifier.fillMaxWidth().background(Color(0xFF102D5B), RoundedCornerShape(13.dp))
-                    .border(1.dp, Color(0xFFB7D5FF), RoundedCornerShape(13.dp)).padding(9.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(Color(0xFF091A35), Color(0xFF123D70), Color(0xFF174F78))), RoundedCornerShape(17.dp))
+                    .border(1.dp, Color(0xFF66B8E8), RoundedCornerShape(17.dp)).padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(n.number, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                        Text(n.number, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                         if (identified) Text("✓", color = Color(0xFF7DFFB0), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                         IconButton(onClick = {
                             val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -314,16 +316,16 @@ internal fun MyNumbersSection(uid: String) {
                             message = "Number copied."
                         }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, "Copy number", tint = Color.White) }
                     }
-                    Text("${n.country} • Range: ${n.range}", color = Color(0xFFD7E6FF), fontSize = 10.sp)
+                    Text("${n.country} • Range: ${n.range}", color = Color(0xFFE0EEFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text("Allocated: ${n.allocated.replace("T", " ").substringBefore(".")} • Last SMS: ${n.lastSms.replace("T", " ").substringBefore(".")}",
-                        color = Color(0xFFD7E6FF), fontSize = 9.sp)
+                        color = Color(0xFFD7E6FF), fontSize = 11.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = identified, onCheckedChange = { checked ->
                             // Keep this personal marker local; no unapproved Firebase write.
                             identifiedOverrides = identifiedOverrides + (docId to checked)
                             prefs.edit().putBoolean("identified_$docId", checked).apply()
                         }, modifier = Modifier.size(30.dp))
-                        Text("Identified", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        Text("Identified", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         TextButton(onClick = {
                             val nextHidden = !hidden
                             settings = settings + (docId to (state + ("hidden" to nextHidden)))
@@ -334,11 +336,11 @@ internal fun MyNumbersSection(uid: String) {
                                     message = it.localizedMessage ?: "Could not update hidden status."
                                 }
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text(if (hidden) "RESTORE" else "HIDE", color = Color(0xFFFFD77A), fontSize = 10.sp)
+                            Text(if (hidden) "RESTORE" else "HIDE", color = Color(0xFFFFD77A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (note.isBlank()) "No personal note" else note, color = Color(0xFFFFD77A), fontSize = 10.sp,
+                        Text(if (note.isBlank()) "No personal note" else note, color = Color(0xFFFFD77A), fontSize = 12.sp,
                             maxLines = 2, modifier = Modifier.weight(1f))
                         TextButton(onClick = { noteTarget = n; noteText = note }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text(if (note.isBlank()) "ADD NOTE" else "EDIT NOTE", color = Color.White, fontSize = 9.sp)
