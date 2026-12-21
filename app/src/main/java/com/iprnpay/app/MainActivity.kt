@@ -667,6 +667,10 @@ private fun PanelScreen(
     }
 
     var appliedDesktopMode by remember { mutableStateOf(desktopMode) }
+    // Track the URL requested by the app, not WebView.url: authenticated websites
+    // commonly redirect after login, and those redirects must not be overwritten
+    // by an unrelated Compose recomposition.
+    var lastRequestedUrl by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { webViewRef?.destroy(); webViewRef = null }
@@ -680,6 +684,13 @@ private fun PanelScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView, url: String?) {
                                 super.onPageFinished(view, url)
+                                // Re-measure and invalidate after full navigations, including
+                                // authentication redirects that replace the page DOM.
+                                view.post {
+                                    view.requestLayout()
+                                    view.invalidate()
+                                    view.postInvalidateOnAnimation()
+                                }
                                 if (view.settings.userAgentString == DESKTOP_USER_AGENT) {
                                     // Match OTP PAY's desktop-style fixed-width page layout.
                                     // This runs after each navigation because many sites overwrite viewport metadata.
@@ -702,6 +713,7 @@ private fun PanelScreen(
                             }
                         }
                         webViewRef = this
+                        lastRequestedUrl = currentUrl
                         loadUrl(currentUrl)
                     }
                 },
@@ -709,8 +721,17 @@ private fun PanelScreen(
                     configurePanelWebView(view, desktopMode)
                     if (appliedDesktopMode != desktopMode) {
                         appliedDesktopMode = desktopMode
-                        view.loadUrl(view.url ?: currentUrl)
-                    } else if (view.url != currentUrl) view.loadUrl(currentUrl)
+                        // Reload the currently displayed route, including an authenticated
+                        // post-login URL, when the admin changes the browser mode.
+                        val activeUrl = view.url?.takeIf { it.isNotBlank() } ?: currentUrl
+                        lastRequestedUrl = activeUrl
+                        view.loadUrl(activeUrl)
+                    } else if (lastRequestedUrl != currentUrl) {
+                        // Only navigate when the app's selected website changes. Do not
+                        // mistake a website's own login redirect for an app URL change.
+                        lastRequestedUrl = currentUrl
+                        view.loadUrl(currentUrl)
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
