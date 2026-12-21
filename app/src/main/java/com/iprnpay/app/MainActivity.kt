@@ -606,7 +606,7 @@ private fun PanelScreen(
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
                         // Request a true desktop CSS viewport when desktop mode is enabled.
-                        settings.useWideViewPort = desktopMode
+                        settings.useWideViewPort = true
                         settings.loadWithOverviewMode = desktopMode
                         settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
                         settings.setSupportZoom(true)
@@ -620,7 +620,7 @@ private fun PanelScreen(
                     }
                 },
                 update = { view ->
-                    view.settings.useWideViewPort = desktopMode
+                    view.settings.useWideViewPort = true
                     view.settings.loadWithOverviewMode = desktopMode
                     view.settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
                     view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
@@ -811,7 +811,7 @@ private fun PanelScreen(
                             web.settings.displayZoomControls = false
                             web.settings.userAgentString = if (nextMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                             web.settings.textZoom = 100
-                            web.post { web.loadUrl(currentUrl) }
+                            // AndroidView.update reloads once after the persisted mode changes.
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
@@ -1139,6 +1139,8 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
     var balanceRows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var records by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var fetchedTab by remember { mutableIntStateOf(-1) }
+    var copiedCodeRecord by remember { mutableIntStateOf(-1) }
+    val context = LocalContext.current
 
     LaunchedEffect(uid) {
         db.collection("privateClientApiConfigs").document(uid).get()
@@ -1297,6 +1299,23 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                 ) {
                     Text(item.first, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                     if (item.second.isNotBlank()) Text(item.second, color = Color(0xFFE4E8FF), fontSize = 13.sp, lineHeight = 19.sp)
+                    if (selectedTab == 4) {
+                        val messageText = item.second.substringBefore(" • ")
+                        val verificationCode = Regex("(?<![\\d-])\\d{4,8}(?![\\d-])").find(messageText)?.value
+                        if (verificationCode != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = {
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Verification code", verificationCode))
+                                    copiedCodeRecord = index
+                                }) {
+                                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(if (copiedCodeRecord == index) "COPIED!" else "COPY CODE", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
