@@ -701,7 +701,7 @@ private fun PanelScreen(
             },
             update = {
                 val browser = chromiumBrowserRef
-                if (browser != null && !browser.isClosed) {
+                if (browser != null && !browser.isClosed()) {
                     configurePanelChromium(browser, desktopMode)
                     if (appliedDesktopMode != desktopMode) {
                         appliedDesktopMode = desktopMode
