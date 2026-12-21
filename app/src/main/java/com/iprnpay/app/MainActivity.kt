@@ -1663,6 +1663,20 @@ private fun WithdrawalSection(uid: String, userName: String, isAdmin: Boolean) {
         if (isAdmin) {
             AdminClientPaymentsDashboard(requests = requests, onNotice = { notice = it })
         } else {
+            var withdrawalFormExpanded by remember(uid) { mutableStateOf(false) }
+            Button(
+                onClick = { withdrawalFormExpanded = !withdrawalFormExpanded },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1766AE), contentColor = Color.White),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(if (withdrawalFormExpanded) "HIDE WITHDRAWAL FORM" else "REQUEST WITHDRAWAL",
+                    fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.width(8.dp))
+                Icon(if (withdrawalFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null)
+            }
+            if (withdrawalFormExpanded) {
             Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF0A234A), Color(0xFF1766AE), Color(0xFF3B4B91))),
                 RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("NEW WITHDRAWAL REQUEST", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
@@ -1716,6 +1730,7 @@ private fun WithdrawalSection(uid: String, userName: String, isAdmin: Boolean) {
                     if (submitting) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Navy)
                     else Text("SUBMIT WITHDRAWAL REQUEST", fontWeight = FontWeight.ExtraBold)
                 }
+            }
             }
             if (notice.isNotBlank()) Text(notice, color = if (notice.contains("could not", true) || notice.contains("valid", true) || notice.contains("enter", true)) Color(0xFFB3261E) else Color(0xFF16804A), fontSize = 11.sp)
             Text("MY WITHDRAWAL HISTORY", color = Navy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
