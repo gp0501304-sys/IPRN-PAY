@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Base64
+import android.util.Base64
 import java.util.Locale
 
 private data class IprnNumber(
