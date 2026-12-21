@@ -80,6 +80,8 @@ private data class IgWebPreset(
     val viewportHeightDp: Int
 )
 
+private data class IgPrivacySettings(val blockThirdPartyCookies: Boolean = true)
+
 private fun buildIgWebPresets(context: Context): List<IgWebPreset> {
     val actualUa = WebSettings.getDefaultUserAgent(context)
     val devices = listOf(
@@ -240,7 +242,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "Detecting")
     } }
+    val tabPrivacy = remember { mutableStateMapOf<Int, IgPrivacySettings>().apply { put(1, IgPrivacySettings()) } }
     var showProfilePicker by remember { mutableStateOf(false) }
+    var showPrivacyPanel by remember { mutableStateOf(false) }
     var detectReport by remember { mutableStateOf("") }
 
     var token by remember(uid) { mutableStateOf("") }
@@ -273,6 +277,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         val width = (preset.viewportWidthDp * density).toInt().coerceAtMost(frameWidth)
         val height = (preset.viewportHeightDp * density).toInt().coerceAtMost(frameHeight)
         view.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+    }
+
+    fun applyTabPrivacy(tab: Int, view: WebView) {
+        val profileName = tabProfiles[tab] ?: return
+        val profile = ProfileStore.getInstance().getOrCreateProfile(profileName)
+        val privacy = tabPrivacy[tab] ?: IgPrivacySettings()
+        profile.cookieManager.setAcceptCookie(true)
+        profile.cookieManager.setAcceptThirdPartyCookies(view, !privacy.blockThirdPartyCookies)
+        view.settings.allowFileAccess = false
+        view.settings.allowContentAccess = false
+        view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        if (android.os.Build.VERSION.SDK_INT >= 26) view.settings.safeBrowsingEnabled = true
     }
 
     fun createIgWebView(ctx: Context, tab: Int, profileName: String, preset: IgWebPreset, startUrl: String): WebView {
@@ -308,6 +324,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.userAgentString = preset.userAgent
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+            profile.cookieManager.setAcceptCookie(true)
+            val privacy = tabPrivacy[tab] ?: IgPrivacySettings()
+            profile.cookieManager.setAcceptThirdPartyCookies(this, !privacy.blockThirdPartyCookies)
             var touchDownAt = 0L
             setOnTouchListener { touchedView, event ->
                 val browser = touchedView as WebView
@@ -336,7 +357,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 }
                 false
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: android.webkit.PermissionRequest) { request.deny() }
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String, callback: android.webkit.GeolocationPermissions.Callback
+                ) { callback.invoke(origin, false, false) }
+            }
             webViewClient = object : WebViewClient() {
                 private fun allowed(raw: String?): Boolean = runCatching {
                     val uri = android.net.Uri.parse(raw.orEmpty())
@@ -517,6 +543,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             tabPresets.clear()
             tabLastUrls.clear()
             tabDetectedDevices.clear()
+            tabPrivacy.clear()
         }
     }
 
@@ -601,6 +628,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             tabPresets.remove(tab)
                             tabLastUrls.remove(tab)
                             tabDetectedDevices.remove(tab)
+                            tabPrivacy.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
                         }, modifier = Modifier.size(24.dp)) {
@@ -615,6 +643,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 tabPresets[next] = webPresets.first()
                 tabLastUrls[next] = IG_CREATE_HOME
                 tabDetectedDevices[next] = "Detecting"
+                tabPrivacy[next] = IgPrivacySettings()
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
@@ -655,22 +684,33 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         ) {
             TextButton(onClick = { showProfilePicker = true }, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp) }
+            TextButton(onClick = { showPrivacyPanel = true }, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                Text("PRIVACY", color = Color(0xFFFFD36A), fontSize = 9.sp)
+            }
             TextButton(onClick = {
                 activeWebView?.evaluateJavascript(
-                    "(function(){var n=navigator,s=screen;return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0});})()"
+                    "(function(){var n=navigator,s=screen,v=document.querySelector('meta[name=viewport]');return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0,cookieEnabled:n.cookieEnabled,localStorage:(function(){try{return !!window.localStorage}catch(e){return false}})(),indexedDB:!!window.indexedDB,serviceWorker:!!n.serviceWorker,fetch:typeof window.fetch==='function',secureContext:window.isSecureContext,viewportMeta:v?v.content:'missing'});})()"
                 ) { raw ->
                     detectReport = runCatching {
                         val json = org.json.JSONTokener(raw).nextValue() as? String ?: raw
                         val obj = JSONObject(json)
-                        listOf("User agent: " + obj.optString("userAgent"), "Platform: " + obj.optString("platform"),
-                            "Language: " + obj.optString("language"), "Screen: " + obj.optInt("screenWidth") + " × " + obj.optInt("screenHeight"),
+                        val preset = tabPresets[selectedTab] ?: webPresets.first()
+                        listOf("Selected profile: " + preset.title, "Expected language: " + preset.languageLabel,
+                            "Browser language: " + obj.optString("language"), "User-Agent: " + obj.optString("userAgent"),
+                            "Platform: " + obj.optString("platform"),
+                            "Screen: " + obj.optInt("screenWidth") + " × " + obj.optInt("screenHeight"),
                             "Viewport: " + obj.optInt("viewportWidth") + " × " + obj.optInt("viewportHeight"),
-                            "Pixel ratio: " + obj.optDouble("devicePixelRatio"), "Touch points: " + obj.optInt("maxTouchPoints"))
-                            .joinToString("\n")
-                    }.getOrElse { "Could not read browser profile: $raw" }
+                            "Pixel ratio: " + obj.optDouble("devicePixelRatio"), "Touch points: " + obj.optInt("maxTouchPoints"),
+                            "Cookies enabled: " + obj.optBoolean("cookieEnabled"), "Local storage: " + obj.optBoolean("localStorage"),
+                            "IndexedDB: " + obj.optBoolean("indexedDB"), "Service worker: " + obj.optBoolean("serviceWorker"),
+                            "Fetch API: " + obj.optBoolean("fetch"), "Secure context: " + obj.optBoolean("secureContext"),
+                            "Viewport meta: " + obj.optString("viewportMeta"),
+                            "Note: compatibility diagnostics only; values are not altered to evade site checks.").joinToString("\n")
+                    }.getOrElse { "Could not run compatibility test: $raw" }
                 }
             }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                Text("DETECT", color = Color(0xFF8FE0C2), fontSize = 9.sp)
+                Text("COMPAT", color = Color(0xFF8FE0C2), fontSize = 9.sp)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -834,6 +874,34 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 }
             },
             confirmButton = { TextButton(onClick = { showProfilePicker = false }) { Text("CLOSE") } }
+        )
+    }
+    if (showPrivacyPanel) {
+        val privacy = tabPrivacy[selectedTab] ?: IgPrivacySettings()
+        AlertDialog(
+            onDismissRequest = { showPrivacyPanel = false },
+            title = { Text("IG CREATE PRIVACY") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = privacy.blockThirdPartyCookies, onCheckedChange = { checked ->
+                            tabPrivacy[selectedTab] = privacy.copy(blockThirdPartyCookies = checked)
+                            webViews[selectedTab]?.let { applyTabPrivacy(selectedTab, it) }
+                        })
+                        Column {
+                            Text("Block third-party cookies", fontWeight = FontWeight.SemiBold)
+                            Text("Improves cross-site privacy. Some sign-in or embedded flows may require this to be turned off.", fontSize = 11.sp)
+                        }
+                    }
+                    Divider()
+                    Text("Camera and microphone requests are denied.", fontSize = 12.sp)
+                    Text("Location requests are denied.", fontSize = 12.sp)
+                    Text("Safe Browsing is enabled where supported.", fontSize = 12.sp)
+                    Text("Mixed-content loading is blocked; local file and content access remain disabled.", fontSize = 12.sp)
+                    Text("These protections reduce unnecessary access but cannot make a browser invisible to websites.", fontSize = 11.sp, color = Color.Gray)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPrivacyPanel = false }) { Text("DONE") } }
         )
     }
     if (detectReport.isNotBlank()) {
