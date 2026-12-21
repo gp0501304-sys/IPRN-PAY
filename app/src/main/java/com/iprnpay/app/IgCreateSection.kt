@@ -402,7 +402,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             loadUrl(IG_CREATE_HOME)
                             getSurfaceContainer()
                         }
-                    }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
+                    }, update = { view ->
+                        val visible = selectedTab == tab
+                        view.visibility = if (visible) View.VISIBLE else View.GONE
+                        webViews[tab]?.let { CefriumBrowserRegistry.setVisible(it, visible) }
+                    })
                 }
             }
                 // Floating launcher over the bottom-right of the webpage.
