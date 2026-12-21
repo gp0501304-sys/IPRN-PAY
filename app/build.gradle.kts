@@ -75,7 +75,9 @@ dependencies {
 
     implementation("com.cefrium:cefrium-sdk:0.23.0")
 
-    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    // Firebase BoM 35.0.0 includes the October 2026 protobuf/gRPC dependency alignment.
+    // Keep Auth and Firestore on the BoM so Firebase's runtime dependencies stay consistent.
+    implementation(platform("com.google.firebase:firebase-bom:35.0.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
 
