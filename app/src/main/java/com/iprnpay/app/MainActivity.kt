@@ -168,10 +168,12 @@ private fun IprnPayApp() {
         }
     }
     BackHandler(enabled = screen != Screen.LOGIN) {
-        screen = when (screen) {
-            Screen.USERS -> Screen.DASHBOARD
-            Screen.REQUEST, Screen.DASHBOARD -> Screen.LOGIN
-            Screen.LOGIN -> Screen.LOGIN
+        when (screen) {
+            Screen.USERS -> screen = Screen.DASHBOARD
+            Screen.REQUEST -> screen = Screen.LOGIN
+            // Android Back must never sign the user out from the dashboard.
+            // WebView sections handle their own page history in their composables.
+            Screen.DASHBOARD, Screen.LOGIN -> Unit
         }
         notice = ""
     }
@@ -459,7 +461,7 @@ private fun DashboardScreen(
             // Moving inactive sections off-screen preserves WebView instances and screen state.
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 1) 0.dp else 10000.dp)) {
                 PanelScreen(isAdmin = isAdmin, uid = currentUid, desktopMode = desktopMode,
-                    onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
+                    selectedTab = selectedTab, onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 2) 0.dp else 10000.dp)) {
                 IgCreateSection(uid = currentUid, isAdmin = isAdmin)
@@ -500,7 +502,7 @@ private fun DashboardScreen(
 
 @Composable
 private fun PanelScreen(
-    isAdmin: Boolean, uid: String, desktopMode: Boolean,
+    isAdmin: Boolean, uid: String, desktopMode: Boolean, selectedTab: Int,
     onDesktopModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier
 ) {
     var sites by remember { mutableStateOf<List<PanelSite>>(emptyList()) }
@@ -516,6 +518,12 @@ private fun PanelScreen(
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    // Consume Android Back while this browser tab is active so it never exits
+    // to Login. Navigate only this WebView's own history when one exists.
+    BackHandler(enabled = selectedTab == 1) {
+        webViewRef?.let { web -> if (web.canGoBack()) web.goBack() }
+    }
 
     var assignedUrl by remember { mutableStateOf<String?>(null) }
 
