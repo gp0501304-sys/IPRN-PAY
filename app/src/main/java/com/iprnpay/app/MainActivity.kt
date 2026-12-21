@@ -266,7 +266,7 @@ private fun RequestScreen(
             PayField("Mobile number", mobile, onMobile, Icons.Default.Phone, KeyboardType.Phone)
             PayField("Email address (optional)", email, onEmail, Icons.Default.Email, KeyboardType.Email)
             OutlinedTextField(value = message, onValueChange = onMessage, label = { Text("Message (optional)") }, leadingIcon = { Icon(Icons.Default.Message, null, tint = Blue) }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(15.dp), minLines = 2)
-            GoldBlueButton(if (busy) "SUBMITTING..." else "SUBMIT ACCOUNT REQUEST", Icons.Default.Send, onSubmit, busy)
+            GoldBlueButton(if (busy) "SUBMITTING..." else "SUBMIT ACCOUNT REQUEST", Icons.Default.Send, onSubmit, enabled = !busy)
             if (notice.isNotBlank()) { Spacer(Modifier.height(12.dp)); NoticeCard(notice) }
             Spacer(Modifier.height(10.dp))
             Text("After approval, the administrator will arrange your secure sign-in account. Passwords are never collected or stored in account requests.", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
