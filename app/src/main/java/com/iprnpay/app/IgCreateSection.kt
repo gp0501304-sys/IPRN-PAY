@@ -53,7 +53,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-private const val IG_CREATE_HOME = "https://business.facebook.com/"
+private const val IG_CREATE_HOME = "https://www.instagram.com/accounts/signup/phone/"
 private const val IG_CREATE_MAX_TABS = 10
 private const val IG_API_BASE = "https://panel.phonyva.com/api/v1/"
 
