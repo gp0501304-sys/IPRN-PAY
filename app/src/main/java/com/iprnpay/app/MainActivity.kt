@@ -172,7 +172,7 @@ private fun IprnPayApp() {
             Screen.USERS -> screen = Screen.DASHBOARD
             Screen.REQUEST -> screen = Screen.LOGIN
             // Android Back must never sign the user out from the dashboard.
-            // WebView sections handle their own page history in their composables.
+            // WebView sections handle their own page history in their composables; other dashboard tabs stay put.
             Screen.DASHBOARD, Screen.LOGIN -> Unit
         }
         notice = ""
