@@ -1211,7 +1211,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                     Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                     Text(if (token.isBlank()) "ADD API" else "CHANGE API", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = { fetchedTab = -1; refreshCurrent() }, enabled = token.isNotBlank() && !busy) {
+                TextButton(onClick = { refreshCurrent() }, enabled = token.isNotBlank() && !busy) {
                     Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp)); Text("REFRESH", fontSize = 10.sp)
                 }
             }
