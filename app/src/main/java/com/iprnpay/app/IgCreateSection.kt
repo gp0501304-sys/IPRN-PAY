@@ -314,7 +314,37 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         menuOpen=false
                         tabs.getOrNull(active)?.web?.evaluateJavascript("(function(){return JSON.stringify({userAgent:navigator.userAgent,language:navigator.language,screen:[screen.width,screen.height],viewport:[innerWidth,innerHeight],timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})})()") { notice=it ?: "No report returned." }
                     })
-                    if(isAdmin) DropdownMenuItem(text={Text("Admin webpage settings")},onClick={menuOpen=false;urlInput=IG_HOME;adminDialog=true})
+                    DropdownMenuItem(text={Text("Open REAL PROXY")},onClick={
+                        menuOpen=false
+                        try {
+                            val intent=context.packageManager.getLaunchIntentForPackage("com.realproxy.connect")
+                            if(intent!=null) context.startActivity(intent) else notice="REAL PROXY is not installed."
+                        } catch (_:Exception) { notice="Could not open REAL PROXY." }
+                    })
+                    if(isAdmin) {
+                        DropdownMenuItem(text={Text("Manage webpage URLs")},onClick={
+                            menuOpen=false
+                            scope.launch {
+                                try {
+                                    val docs=db.collection("users").get().awaitQueryCompat().documents
+                                    adminUsers=docs.filter { it.id!=uid && it.getString("role")!="admin" }
+                                        .map { it.id to (it.getString("name") ?: it.getString("displayName") ?: it.getString("email") ?: it.id) }
+                                    urlTargetUid=null; urlTargetLabel="DEFAULT FOR ALL USERS"; urlInput=IG_HOME; urlEditor=true
+                                } catch(e:Exception) { notice=e.localizedMessage ?: "Could not load users." }
+                            }
+                        })
+                        DropdownMenuItem(text={Text("Announcement settings")},onClick={
+                            menuOpen=false
+                            scope.launch {
+                                try {
+                                    val doc=db.collection("appConfig").document("igCreateAnnouncement").get().awaitCompat()
+                                    announcementDraft=doc.getString("message").orEmpty()
+                                    announcementEnabled=doc.getBoolean("enabled")==true
+                                } catch (_:Exception) { announcementDraft=""; announcementEnabled=false }
+                                announcementEditor=true
+                            }
+                        })
+                    }
                 }
             }
         }
@@ -356,10 +386,22 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     Spacer(Modifier.width(10.dp))
                     Text("NOTE",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
                         val n=numberRows.getOrNull(selectedNumber)?.second
-                        if(n!=null) {
-                            val id=android.util.Base64.encodeToString(n.toByteArray(Charsets.UTF_8),android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-                            db.collection("users").document(uid).collection("myNumbersData").document(id).get(Source.CACHE).addOnSuccessListener { noteText=it.getString("note").orEmpty();noteDialog=true }
+                        if(n!=null) scope.launch {
+                            try { val doc=db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n)).get(Source.CACHE).awaitCompat(); noteText=doc.getString("note").orEmpty() }
+                            catch (_:Exception) { noteText="" }
+                            noteDialog=true
                         }
+                    })
+                    Text("HIDE",color=Color(0xFFFFC0C0),fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                        val n=numberRows.getOrNull(selectedNumber)?.second
+                        if(n!=null) db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n))
+                            .set(mapOf("hidden" to true,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
+                            .addOnSuccessListener {
+                                hiddenRows=hiddenRows + numberRows[selectedNumber]
+                                numberRows=numberRows.filterNot { it.second==n }
+                                selectedNumber=selectedNumber.coerceIn(0,(numberRows.size-1).coerceAtLeast(0))
+                                notice="Number hidden."
+                            }.addOnFailureListener { notice=it.localizedMessage ?: "Could not hide number." }
                     })
                 }
             }
@@ -374,6 +416,20 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     })
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().background(Color(0xFF0D2D58)).padding(horizontal=6.dp,vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+            Text(if(showHidden) "HIDDEN NUMBERS ("+hiddenRows.size+")" else "VISIBLE NUMBERS ("+numberRows.size+")",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,
+                modifier=Modifier.clickable { showHidden=!showHidden }.padding(4.dp))
+            Text("REFRESH",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { loadNumbers() }.padding(4.dp))
+        }
+        if(showHidden && hiddenRows.isNotEmpty()) Row(Modifier.fillMaxWidth().background(Color(0xFFEAF1FC)).padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text(hiddenRows.first().second,color=IgNavy,fontSize=10.sp,modifier=Modifier.weight(1f))
+            Text("UNHIDE",color=IgBlue,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                val n=hiddenRows.first().second
+                db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n))
+                    .set(mapOf("hidden" to false,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
+                    .addOnSuccessListener { numberRows=numberRows+hiddenRows.first(); hiddenRows=hiddenRows.drop(1); notice="Number unhidden." }
+            }.padding(5.dp))
         }
         if(notice.isNotBlank()) Text(notice,color=IgMuted,fontSize=9.sp,modifier=Modifier.fillMaxWidth().background(Color.White).padding(4.dp),maxLines=2)
     }
@@ -401,6 +457,59 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             noteDialog=false
         }){Text("SAVE")}},dismissButton={TextButton(onClick={noteDialog=false}){Text("CANCEL")}})
 
+    if(urlEditor) AlertDialog(onDismissRequest={urlEditor=false},title={Text("IG CREATE URL MANAGER")},
+        text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+            Text(urlTargetLabel,color=IgBlue,fontWeight=FontWeight.Bold)
+            OutlinedTextField(urlInput,{urlInput=it},label={Text("HTTP / HTTPS webpage URL")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            Text("Select a user to set an individual webpage:",fontSize=11.sp,color=IgMuted)
+            adminUsers.forEach { (id,name) -> Text(name,modifier=Modifier.fillMaxWidth().clickable {
+                urlTargetUid=id; urlTargetLabel=name
+                scope.launch { try { urlInput=db.collection("users").document(id).get().awaitCompat().getString("igCreateUrl").orEmpty() } catch (_:Exception) { urlInput="" } }
+            }.padding(vertical=7.dp),color=IgNavy,fontSize=12.sp) }
+        }},
+        confirmButton={TextButton(onClick={
+            val u=urlInput.trim()
+            if(!u.startsWith("https://") && !u.startsWith("http://")) notice="Enter a valid HTTP or HTTPS URL."
+            else {
+                val ref=if(urlTargetUid==null) db.collection("appConfig").document("igCreateUrl") else db.collection("users").document(urlTargetUid!!)
+                val data=if(urlTargetUid==null) mapOf("url" to u,"updatedAt" to FieldValue.serverTimestamp()) else mapOf("igCreateUrl" to u,"igCreateUrlUpdatedAt" to FieldValue.serverTimestamp())
+                ref.set(data,SetOptions.merge()).addOnSuccessListener { notice="Webpage saved for "+urlTargetLabel }
+                    .addOnFailureListener { notice=it.localizedMessage ?: "Could not save webpage." }
+            }
+            urlEditor=false
+        }){Text("SAVE URL")}},
+        dismissButton={Row {
+            TextButton(onClick={
+                val id=urlTargetUid
+                if(id==null) notice="Choose a user to reset their URL."
+                else db.collection("users").document(id).update("igCreateUrl",FieldValue.delete(),"igCreateUrlUpdatedAt",FieldValue.serverTimestamp())
+                    .addOnSuccessListener { notice="User reset to global default." }
+                    .addOnFailureListener { notice=it.localizedMessage ?: "Could not reset URL." }
+                urlEditor=false
+            }){Text("RESET USER")}
+            TextButton(onClick={urlEditor=false}){Text("CLOSE")}
+        }})
+    if(announcementEditor) AlertDialog(onDismissRequest={announcementEditor=false},title={Text("IG CREATE ANNOUNCEMENT")},
+        text={Column {
+            OutlinedTextField(announcementDraft,{announcementDraft=it},label={Text("Announcement text")},minLines=2,maxLines=4)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Checkbox(checked=announcementEnabled,onCheckedChange={announcementEnabled=it})
+                Text("Announcement belt enabled")
+            }
+        }},
+        confirmButton={TextButton(onClick={
+            val msg=announcementDraft.trim()
+            if(announcementEnabled && msg.isBlank()) notice="Enter announcement text."
+            else db.collection("appConfig").document("igCreateAnnouncement").set(mapOf("message" to msg,"enabled" to announcementEnabled,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
+                .addOnSuccessListener { announcement=msg; notice="Announcement settings saved." }
+                .addOnFailureListener { notice=it.localizedMessage ?: "Announcement save failed." }
+            announcementEditor=false
+        }){Text("PUBLISH / SAVE")}},
+        dismissButton={TextButton(onClick={
+            db.collection("appConfig").document("igCreateAnnouncement").set(mapOf("enabled" to false,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
+                .addOnSuccessListener { announcementEnabled=false; announcement=""; notice="Announcement unpublished." }
+            announcementEditor=false
+        }){Text("UNPUBLISH")}})
     if(adminDialog) AlertDialog(onDismissRequest={adminDialog=false},title={Text("DEFAULT IG CREATE WEBPAGE")},
         text={OutlinedTextField(urlInput,{urlInput=it},label={Text("HTTPS webpage URL")},singleLine=true)},
         confirmButton={TextButton(onClick={
@@ -410,6 +519,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             adminDialog=false
         }){Text("SAVE")}},dismissButton={TextButton(onClick={adminDialog=false}){Text("CANCEL")}})
 }
+
+private fun numberDocId(number: String): String =
+    android.util.Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
 
 private suspend fun fetchIgNumbers(token: String): List<Pair<String,String>> = withContext(Dispatchers.IO) {
     val out=linkedMapOf<String,String>()
