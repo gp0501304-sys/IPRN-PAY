@@ -331,7 +331,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         // Consume Android Back only while IG CREATE is the selected app section.
         // Each IG tab navigates its own isolated Chromium profile history.
         BackHandler(enabled = isActive) {
-            activeChromiumBrowser?.let { web -> if (web.canGoBack()) web.goBack() }
+            activeChromiumBrowser?.let { browser -> if (!browser.isClosed() && browser.canGoBack()) browser.goBack() }
             navigationRevision++
         }
         // Compact navigation controls are intentionally placed above the webpage only.
@@ -341,18 +341,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             IconButton(
-                onClick = { activeChromiumBrowser?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeChromiumBrowser?.canGoBack() == true,
+                onClick = { activeChromiumBrowser?.let { if (!it.isClosed() && it.canGoBack()) it.goBack() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeChromiumBrowser?.let { !it.isClosed() && it.canGoBack() } == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
-                onClick = { activeChromiumBrowser?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeChromiumBrowser?.canGoForward() == true,
+                onClick = { activeChromiumBrowser?.let { if (!it.isClosed() && it.canGoForward()) it.goForward() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeChromiumBrowser?.let { !it.isClosed() && it.canGoForward() } == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
-                onClick = { activeChromiumBrowser?.reload() },
-                enabled = activeChromiumBrowser != null,
+                onClick = { activeChromiumBrowser?.takeIf { !it.isClosed() }?.reload() },
+                enabled = activeChromiumBrowser?.isClosed() == false,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             Spacer(Modifier.weight(1f))
@@ -379,7 +379,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             setPinchToZoomEnabled(true)
                             setZoomLevel(0.0)
                             setOnLoadingStateChangedListener { loading, _, _ ->
-                                if (!loading && !isClosed) {
+                                if (!loading && !isClosed()) {
                                     evaluateJavaScript("(function(){return navigator.userAgent;})()") { raw ->
                                         val userAgent = runCatching {
                                             org.json.JSONTokener(raw).nextValue() as? String
@@ -400,7 +400,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             webViews[tab] = this
                             CefriumBrowserRegistry.register(this)
                             loadUrl(IG_CREATE_HOME)
-                            surfaceContainer
+                            getSurfaceContainer()
                         }
                     }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
                 }
