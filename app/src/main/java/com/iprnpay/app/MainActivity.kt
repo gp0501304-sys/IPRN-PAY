@@ -160,14 +160,15 @@ private fun IprnPayApp() {
                 .addSnapshotListener { snapshot, error ->
                     updateCheckComplete = true
                     if (error == null && snapshot != null && snapshot.exists()) {
-                        appUpdateInfo = AppUpdateInfo(
-                            versionCode = snapshot.getLong("updateVersionCode") ?: 0L,
+                        val publishedVersionCode = snapshot.getLong("updateVersionCode")
+                        appUpdateInfo = if (publishedVersionCode != null) AppUpdateInfo(
+                            versionCode = publishedVersionCode,
                             versionName = snapshot.getString("updateVersionName") ?: "New version",
                             apkUrl = snapshot.getString("updateApkUrl") ?: "",
                             releaseNotes = snapshot.getString("updateReleaseNotes") ?: "",
                             mandatory = snapshot.getBoolean("updateMandatory") == true,
                             enabled = snapshot.getBoolean("updateEnabled") == true
-                        )
+                        ) else null
                     } else if (snapshot == null || !snapshot.exists()) {
                         appUpdateInfo = null
                     }
