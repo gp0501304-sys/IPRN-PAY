@@ -46,7 +46,6 @@ private val numbersNavy = Color(0xFF071A3D)
 private val numbersBlue = Color(0xFF1459B2)
 private val numbersMuted = Color(0xFF60738F)
 private const val NUMBERS_API = "https://panel.phonyva.com/api/v1/"
-private const val NUMBERS_PER_PAGE = 50
 
 private suspend fun fetchNumbersPage(token: String, page: Int): Pair<List<IprnNumber>, Boolean> =
     withContext(Dispatchers.IO) {
@@ -109,7 +108,6 @@ internal fun MyNumbersSection(uid: String) {
     var autoRefresh by remember(uid) { mutableStateOf(prefs.getBoolean("autoRefresh", false)) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var page by remember { mutableIntStateOf(0) }
     var showCountries by remember { mutableStateOf(false) }
     var showSms by remember { mutableStateOf(false) }
     var showSavedFilters by remember { mutableStateOf(false) }
@@ -205,7 +203,6 @@ internal fun MyNumbersSection(uid: String) {
     }
     LaunchedEffect(country, smsFilter) {
         prefs.edit().putString("country", country).putString("sms", smsFilter).apply()
-        page = 0
     }
 
     // Include hidden Firebase records even if the current Phonyva API page/cache omits them.
@@ -228,11 +225,8 @@ internal fun MyNumbersSection(uid: String) {
         val docId = numberDoc(n.number).id
         val identified = identifiedOverrides[docId] ?: (settings[docId]?.get("identified") == true || prefs.getBoolean("identified_$docId", false))
         val matchesCountry = country == "All countries" || n.country == country
-        val matchesStatus = when (smsFilter) {
-            "Hidden numbers" -> hidden
-            "Normal numbers" -> !hidden
-            else -> true // ALL NUMBERS includes both visible and hidden numbers.
-        }
+        // Hidden allocations are shown only when the Hidden numbers filter is selected.
+        val matchesStatus = if (smsFilter == "Hidden numbers") hidden else !hidden
         val matchesSms = when (smsFilter) {
             "SMS received" -> n.smsReceived
             "No SMS yet" -> !n.smsReceived
@@ -241,9 +235,6 @@ internal fun MyNumbersSection(uid: String) {
         }
         matchesCountry && matchesStatus && matchesSms
     }
-    val pageCount = maxOf(1, (filtered.size + NUMBERS_PER_PAGE - 1) / NUMBERS_PER_PAGE)
-    val safePage = page.coerceIn(0, pageCount - 1)
-    val pageItems = filtered.drop(safePage * NUMBERS_PER_PAGE).take(NUMBERS_PER_PAGE)
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
         .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -308,10 +299,10 @@ internal fun MyNumbersSection(uid: String) {
         }
         if (!tokenReady || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message, color = numbersMuted, fontSize = 10.sp)
-        Text("${smsFilter} • ${filtered.size} matching • Page ${safePage + 1}/$pageCount",
+        Text("${smsFilter} • ${filtered.size} matching",
             color = numbersBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(pageItems, key = { it.number }) { n ->
+            items(filtered, key = { it.number }) { n ->
                 val docId = numberDoc(n.number).id
                 val state = settings[docId].orEmpty()
                 val hidden = state["hidden"] == true
@@ -362,12 +353,6 @@ internal fun MyNumbersSection(uid: String) {
                     }
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { page = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0) { Text("PREV") }
-            Text("Showing ${if (filtered.isEmpty()) 0 else safePage * NUMBERS_PER_PAGE + 1}-${minOf((safePage + 1) * NUMBERS_PER_PAGE, filtered.size)} of ${filtered.size}",
-                color = numbersMuted, fontSize = 9.sp)
-            TextButton(onClick = { page = (safePage + 1).coerceAtMost(pageCount - 1) }, enabled = safePage < pageCount - 1) { Text("NEXT") }
         }
     }
 
