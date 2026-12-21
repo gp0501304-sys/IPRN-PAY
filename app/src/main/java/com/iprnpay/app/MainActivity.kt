@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -113,6 +114,7 @@ private fun IprnPayApp() {
     var passwordVisible by remember { mutableStateOf(false) }
     var isAdmin by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var desktopMode by rememberSaveable { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var accountName by remember { mutableStateOf("") }
@@ -252,7 +254,8 @@ private fun IprnPayApp() {
                 onSelectTab = { selectedTab = it },
                 onOpenUsers = { screen = Screen.USERS },
                 onLogout = { signOut() },
-                accountName = accountName, currentUid = currentUid
+                accountName = accountName, currentUid = currentUid,
+                desktopMode = desktopMode, onDesktopModeChange = { desktopMode = it }
             )
             Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
         }
@@ -386,7 +389,8 @@ private fun RequestScreen(
 @Composable
 private fun DashboardScreen(
     isAdmin: Boolean, selectedTab: Int, onSelectTab: (Int) -> Unit,
-    onOpenUsers: () -> Unit, onLogout: () -> Unit, accountName: String, currentUid: String
+    onOpenUsers: () -> Unit, onLogout: () -> Unit, accountName: String, currentUid: String,
+    desktopMode: Boolean, onDesktopModeChange: (Boolean) -> Unit
 ) {
     val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
@@ -420,7 +424,8 @@ private fun DashboardScreen(
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (selectedTab == 1) {
-                PanelScreen(isAdmin = isAdmin, uid = currentUid, modifier = Modifier.fillMaxSize())
+                PanelScreen(isAdmin = isAdmin, uid = currentUid, desktopMode = desktopMode,
+                    onDesktopModeChange = onDesktopModeChange, modifier = Modifier.fillMaxSize())
             } else {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 3 || selectedTab == 4) {
@@ -441,7 +446,7 @@ private fun DashboardScreen(
                                 Icon(Icons.Default.ChevronRight, null, tint = Blue)
                             }
                         }
-                    } else {
+                    } else if (selectedTab !in listOf(0, 3, 4)) {
                         Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(icons[selectedTab.coerceIn(0, icons.lastIndex)], null, tint = Blue, modifier = Modifier.size(23.dp)) }
@@ -452,7 +457,7 @@ private fun DashboardScreen(
                                 }
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text(if (selectedTab == 0) "Signed in and verified with Firebase." else "This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
+                            Text("This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
                         }
                     }
                 }
@@ -462,7 +467,10 @@ private fun DashboardScreen(
 }
 
 @Composable
-private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modifier) {
+private fun PanelScreen(
+    isAdmin: Boolean, uid: String, desktopMode: Boolean,
+    onDesktopModeChange: (Boolean) -> Unit, modifier: Modifier = Modifier
+) {
     var sites by remember { mutableStateOf<List<PanelSite>>(emptyList()) }
     var panelUsers by remember { mutableStateOf<List<PanelUser>>(emptyList()) }
     var selectedPanelUserUid by remember { mutableStateOf("") }
@@ -475,7 +483,6 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
     var notice by remember { mutableStateOf("") }
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
-    var desktopMode by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     var assignedUrl by remember { mutableStateOf<String?>(null) }
@@ -757,16 +764,17 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
             if (isAdmin) {
                 FilledTonalButton(
                     onClick = {
-                        desktopMode = !desktopMode
+                        val nextMode = !desktopMode
+                        onDesktopModeChange(nextMode)
                         webViewRef?.let { web ->
-                            web.settings.useWideViewPort = desktopMode
-                            web.settings.loadWithOverviewMode = desktopMode
+                            web.settings.useWideViewPort = true
+                            web.settings.loadWithOverviewMode = nextMode
                             web.settings.setSupportZoom(true)
                             web.settings.builtInZoomControls = true
                             web.settings.displayZoomControls = false
-                            web.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+                            web.settings.userAgentString = if (nextMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                             web.settings.textZoom = 100
-                            web.post { web.reload() }
+                            web.post { web.loadUrl(currentUrl) }
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
@@ -1195,15 +1203,30 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(15.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedTab == 0) {
-            Text("API BALANCE", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            Text("MY BALANCE", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
             if (!loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (token.isBlank()) Text("Connect your Phonyva API to view your live balance.", color = Muted, fontSize = 12.sp)
             else if (balanceRows.isEmpty()) Text(if (busy) "Fetching live balance…" else "Balance will appear here after refresh.", color = Muted, fontSize = 12.sp)
             else balanceRows.forEach { row ->
-                Column(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue)), RoundedCornerShape(16.dp)).padding(16.dp)) {
-                    Text(row.first, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(row.second.substringBefore("  •"), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(row.second.substringAfter("  •", ""), color = Color(0xFFD9E6FF), fontSize = 9.sp)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF071A3D), Color(0xFF1459B2), Color(0xFFB87916))), RoundedCornerShape(23.dp))
+                        .border(1.dp, Color(0xFFFFD77A), RoundedCornerShape(23.dp))
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("MY BALANCE", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("LIVE PHONYVA ACCOUNT", color = Color(0xFFD9E6FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Surface(color = Color(0x33FFFFFF), shape = RoundedCornerShape(20.dp)) {
+                            Text(row.first, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        }
+                    }
+                    Text(row.second.substringBefore("  •"), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
+                    HorizontalDivider(color = Color(0x66FFFFFF))
+                    Text(row.second.substringAfter("  •", ""), color = Color(0xFFEAF1FC), fontSize = 11.sp)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
