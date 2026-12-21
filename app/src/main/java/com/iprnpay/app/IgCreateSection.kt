@@ -239,8 +239,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         put(1, "Detecting")
     } }
     var showProfilePicker by remember { mutableStateOf(false) }
-    var showResetConfirm by remember { mutableStateOf(false) }
-    var showZoomPicker by remember { mutableStateOf(false) }
     var detectReport by remember { mutableStateOf("") }
 
     var token by remember(uid) { mutableStateOf("") }
@@ -308,11 +306,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.userAgentString = preset.userAgent
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = false
-            settings.displayZoomControls = false
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
             var touchDownAt = 0L
             setOnTouchListener { touchedView, event ->
                 val browser = touchedView as WebView
@@ -644,19 +637,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         ) {
             TextButton(onClick = { showProfilePicker = true }, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp) }
-            TextButton(onClick = { showZoomPicker = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("ZOOM", color = Color.White, fontSize = 9.sp) }
-            TextButton(onClick = {
-                val preset = tabPresets[selectedTab] ?: webPresets.first()
-                replaceSelectedWebView(preset.copy(
-                    viewportWidthDp = preset.viewportHeightDp,
-                    viewportHeightDp = preset.viewportWidthDp
-                ))
-            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                Text("ROTATE", color = Color.White, fontSize = 9.sp)
-            }
-            TextButton(onClick = { showResetConfirm = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("RESET DATA", color = Color(0xFFFF9A9A), fontSize = 9.sp) }
             TextButton(onClick = {
                 activeWebView?.evaluateJavascript(
                     "(function(){var n=navigator,s=screen;return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0});})()"
@@ -836,61 +816,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 }
             },
             confirmButton = { TextButton(onClick = { showProfilePicker = false }) { Text("CLOSE") } }
-        )
-    }
-    if (showZoomPicker) {
-        val levels = listOf(75, 90, 100, 110, 125, 150, 175)
-        AlertDialog(
-            onDismissRequest = { showZoomPicker = false },
-            title = { Text("PAGE TEXT ZOOM") },
-            text = {
-                Column {
-                    levels.forEach { level ->
-                        TextButton(onClick = {
-                            webViews[selectedTab]?.settings?.textZoom = level
-                            showZoomPicker = false
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text("${level}%", color = if (webViews[selectedTab]?.settings?.textZoom == level) Color(0xFF087F8C) else Color(0xFF17365E))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showZoomPicker = false }) { Text("CLOSE") } }
-        )
-    }
-    if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            title = { Text("RESET SELECTED TAB DATA?") },
-            text = { Text("Clear only this tab's cookies, site storage, cache, form data and history, then reload the IG CREATE page?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showResetConfirm = false
-                    val tab = selectedTab
-                    val browser = webViews[tab]
-                    val profileName = tabProfiles[tab]
-                    try {
-                        val profile = profileName?.let { ProfileStore.getInstance().getProfile(it) }
-                            ?: throw IllegalStateException("This tab's isolated profile is unavailable")
-                        profile.cookieManager.removeAllCookies(null)
-                        profile.cookieManager.flush()
-                        profile.webStorage.deleteAllData()
-                        browser?.apply {
-                            stopLoading()
-                            clearCache(true)
-                            clearHistory()
-                            clearFormData()
-                            evaluateJavascript("try{localStorage.clear();sessionStorage.clear();}catch(e){}", null)
-                            loadUrl(IG_CREATE_HOME)
-                        }
-                        tabLastUrls[tab] = IG_CREATE_HOME
-                        Toast.makeText(context, "Only this tab's browser data was reset", Toast.LENGTH_SHORT).show()
-                    } catch (error: Exception) {
-                        Toast.makeText(context, "Could not reset this tab: ${error.message ?: "profile unavailable"}", Toast.LENGTH_LONG).show()
-                    }
-                }) { Text("RESET", color = Color(0xFFB3261E)) }
-            },
-            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("CANCEL") } }
         )
     }
     if (detectReport.isNotBlank()) {
