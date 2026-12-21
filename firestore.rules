@@ -29,6 +29,11 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if isAdmin();
     }
+    // Each signed-in account can manage only its own Phonyva API token.
+    match /privateClientApiConfigs/{userId} {
+      allow read, create, update, delete: if signedIn() && request.auth.uid == userId;
+    }
+
     match /accountRequests/{requestId} {
       allow create: if request.resource.data.keys().hasOnly(["fullName","mobile","email","message","status","createdAt"])
         && request.resource.data.fullName is string
