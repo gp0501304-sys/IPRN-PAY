@@ -171,7 +171,7 @@ private fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(Modifier.size(62.dp).background(Color(0xFFFFF2D4), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.LockPerson, null, tint = Blue, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.Lock, null, tint = Blue, modifier = Modifier.size(30.dp))
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("WELCOME BACK", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
@@ -297,7 +297,7 @@ private fun DashboardScreen(
     val clientTabs = listOf(
         TabInfo("ME", Icons.Default.Person, "ME", "Your account and profile overview."),
         TabInfo("PANAL", Icons.Default.Dashboard, "PANAL", "Your panel workspace will appear here."),
-        TabInfo("IG CREATE", Icons.Default.Instagram, "IG CREATE", "Instagram creation tools will appear here."),
+        TabInfo("IG CREATE", Icons.Default.CameraAlt, "IG CREATE", "Instagram creation tools will appear here."),
         TabInfo("MY NUMBERS", Icons.Default.PhoneAndroid, "MY NUMBERS", "Your saved and assigned numbers will appear here."),
         TabInfo("MY MESSEGES", Icons.Default.Markunread, "MY MESSEGES", "Your messages will appear here.")
     )
