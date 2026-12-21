@@ -164,6 +164,7 @@ private fun IprnPayApp() {
     var warningListener by remember { mutableStateOf<ListenerRegistration?>(null) }
     var appUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateCheckComplete by remember { mutableStateOf(false) }
+    var dismissedOptionalUpdateVersion by remember { mutableLongStateOf(-1L) }
 
     DisposableEffect(currentUid) {
         if (currentUid.isBlank()) {
@@ -380,6 +381,34 @@ private fun IprnPayApp() {
                 text = { Text(warningText!!.second) },
                 confirmButton = { TextButton(onClick = { warningText = null }) { Text("OK") } })
         }
+        val optionalUpdate = appUpdateInfo?.takeIf {
+            currentUid.isNotBlank() && !isAdmin && it.enabled && !it.mandatory &&
+                it.versionCode > BuildConfig.VERSION_CODE && dismissedOptionalUpdateVersion != it.versionCode
+        }
+        if (optionalUpdate != null && screen == Screen.DASHBOARD) {
+            AlertDialog(
+                onDismissRequest = { dismissedOptionalUpdateVersion = optionalUpdate.versionCode },
+                title = { Text("IPRN PAY UPDATE AVAILABLE") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Version ${optionalUpdate.versionName} is available. You can update now or continue using the app.")
+                        if (optionalUpdate.releaseNotes.isNotBlank()) Text(optionalUpdate.releaseNotes, color = Muted, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        dismissedOptionalUpdateVersion = optionalUpdate.versionCode
+                        runCatching {
+                            appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(optionalUpdate.apkUrl)))
+                        }
+                    }) { Text("UPDATE NOW") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dismissedOptionalUpdateVersion = optionalUpdate.versionCode }) { Text("LATER") }
+                }
+            )
+        }
     }
 }
 
@@ -501,6 +530,7 @@ private fun DashboardScreen(
     desktopMode: Boolean, onDesktopModeChange: (Boolean) -> Unit,
     appUpdateInfo: AppUpdateInfo?
 ) {
+    var showAppUpdateManagement by rememberSaveable { mutableStateOf(false) }
     val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
     val tabs = if (isAdmin) adminTabs else clientTabs
@@ -549,26 +579,55 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                    if (selectedTab == 0) AdminClientChatSection(uid = currentUid, isAdmin = isAdmin)
                 }
             }
             if (isAdmin) {
                 Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 5) 0.dp else 10000.dp)) {
                     Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
-                            Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Administrator tools", color = Muted, fontSize = 11.sp)
-                            Spacer(Modifier.height(14.dp))
-                            Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("USERS", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
+                        if (showAppUpdateManagement) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { showAppUpdateManagement = false }) {
+                                        Icon(Icons.Default.ArrowBack, contentDescription = "Back to admin tools", tint = Blue)
+                                    }
+                                    Column {
+                                        Text("APP UPDATE", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Publish and manage app versions", color = Muted, fontSize = 10.sp)
+                                    }
                                 }
-                                Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                                AdminUpdateSection(currentUid = currentUid, currentUpdate = appUpdateInfo)
                             }
-                            Spacer(Modifier.height(14.dp))
-                            AdminUpdateSection(currentUid = currentUid, currentUpdate = appUpdateInfo)
+                        } else {
+                            Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
+                                Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Administrator tools", color = Muted, fontSize = 11.sp)
+                                Spacer(Modifier.height(14.dp))
+                                Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("USERS", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Row(Modifier.fillMaxWidth().clickable { showAppUpdateManagement = true }
+                                    .background(Color(0xFFEAF1FC), RoundedCornerShape(16.dp))
+                                    .border(1.dp, Color(0xFFD5E2F4), RoundedCornerShape(16.dp))
+                                    .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.SystemUpdate, null, tint = Blue, modifier = Modifier.size(25.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("APP UPDATE", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Publish APK, version details and update settings", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                                }
+                            }
                         }
                     }
                 }
