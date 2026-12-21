@@ -89,22 +89,52 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     var announcementDraft by remember { mutableStateOf("") }
     var announcementEnabled by remember { mutableStateOf(false) }
     var profileInfo by remember { mutableStateOf("ANDROID PHONE • ENGLISH (US)") }
+    var initialUrl by remember(uid) { mutableStateOf(IG_HOME) }
+    var countryFilter by remember { mutableStateOf("All countries") }
+    var countryMenu by remember { mutableStateOf(false) }
 
     val presets = remember {
-        val mobile = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        val desktop = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        listOf(
-            IgPreset("Android Phone • Compact",mobile,"en-US,en;q=0.9","English (US)",360,800),
-            IgPreset("Android Phone • Standard",mobile,"en-US,en;q=0.9","English (US)",390,844),
-            IgPreset("Android Phone • Large",mobile,"en-US,en;q=0.9","English (US)",430,932),
-            IgPreset("Android Tablet • 7 inch",mobile,"en-US,en;q=0.9","English (US)",600,960),
-            IgPreset("Android Tablet • 10 inch",mobile,"en-US,en;q=0.9","English (US)",800,1280),
-            IgPreset("Android Tablet • Landscape",mobile,"en-US,en;q=0.9","English (US)",1280,800),
-            IgPreset("Desktop Responsive • 1024",desktop,"en-US,en;q=0.9","English (US)",1024,800),
-            IgPreset("Desktop Responsive • 1366",desktop,"en-US,en;q=0.9","English (US)",1366,900),
-            IgPreset("Language Test • Hindi",mobile,"hi-IN,hi;q=0.9,en;q=0.8","Hindi",390,844),
-            IgPreset("Language Test • English UK",mobile,"en-GB,en;q=0.9","English (UK)",390,844),
-            IgPreset("Language Test • English US",mobile,"en-US,en;q=0.9","English (US)",390,844)
+        val actual = android.webkit.WebSettings.getDefaultUserAgent(context)
+        val targets = listOf(
+            "Samsung Galaxy S26 Ultra" to (412 to 915), "Samsung Galaxy S26+" to (412 to 915), "Samsung Galaxy S26" to (384 to 854),
+            "Samsung Galaxy S25 Ultra" to (412 to 915), "Samsung Galaxy S25+" to (412 to 915), "Samsung Galaxy S25" to (384 to 854),
+            "Samsung Galaxy S24 Ultra" to (412 to 915), "Samsung Galaxy S24+" to (412 to 915), "Samsung Galaxy S24" to (384 to 854),
+            "Samsung Galaxy S23 Ultra" to (412 to 915), "Samsung Galaxy S23+" to (412 to 915), "Samsung Galaxy S23" to (384 to 854),
+            "Samsung Galaxy S22 Ultra" to (384 to 854), "Samsung Galaxy S22+" to (384 to 854), "Samsung Galaxy S22" to (360 to 780),
+            "Samsung Galaxy A56" to (384 to 854), "Samsung Galaxy A55" to (384 to 854), "Samsung Galaxy A54" to (384 to 854),
+            "Samsung Galaxy A36" to (384 to 854), "Samsung Galaxy A35" to (384 to 854), "Samsung Galaxy A26" to (384 to 854),
+            "Samsung Galaxy A25" to (360 to 800), "Samsung Galaxy A16" to (360 to 800), "Samsung Galaxy A15" to (360 to 800),
+            "Google Pixel 10 Pro XL" to (448 to 998), "Google Pixel 10 Pro" to (402 to 894), "Google Pixel 10" to (402 to 894),
+            "Google Pixel 9 Pro XL" to (448 to 998), "Google Pixel 9 Pro" to (402 to 874), "Google Pixel 9" to (402 to 874),
+            "Google Pixel 8 Pro" to (448 to 998), "Google Pixel 8" to (412 to 915), "Google Pixel 7 Pro" to (412 to 892), "Google Pixel 7" to (412 to 915),
+            "OnePlus 13" to (412 to 919), "OnePlus 12" to (412 to 919), "OnePlus 12R" to (412 to 919), "OnePlus 11" to (412 to 919),
+            "OnePlus Nord 4" to (412 to 919), "OnePlus Nord CE4" to (384 to 854),
+            "Xiaomi 15 Ultra" to (393 to 873), "Xiaomi 15" to (393 to 873), "Xiaomi 14 Ultra" to (393 to 873), "Xiaomi 14" to (393 to 873),
+            "Redmi Note 14 Pro+" to (393 to 873), "Redmi Note 14 Pro" to (393 to 873), "Redmi Note 13 Pro+" to (393 to 873),
+            "Redmi Note 13 Pro" to (393 to 873), "POCO F7 Pro" to (393 to 873), "POCO X7 Pro" to (393 to 873),
+            "Motorola Edge 60 Pro" to (412 to 915), "Motorola Edge 50 Pro" to (412 to 915), "Motorola Moto G85" to (393 to 873),
+            "Nothing Phone (3)" to (412 to 915), "Nothing Phone (2a)" to (412 to 915), "Vivo X200 Pro" to (393 to 873),
+            "Vivo V50" to (393 to 873), "OPPO Find X8 Pro" to (412 to 915), "OPPO Reno 13 Pro" to (393 to 873),
+            "Realme GT 7 Pro" to (393 to 873), "Realme 14 Pro+" to (393 to 873)
+        )
+        val devices = targets.map { (name,size) ->
+            val model = name.replace(Regex("[^A-Za-z0-9 ]"), "").trim().replace(Regex("\\s+"), "_")
+            val match = Regex("Android\\s+[0-9.]+;\\s*").find(actual)
+            val ua = if(match != null) actual.replaceRange(match.range,match.value+model+"; ") else actual
+            IgPreset(name,ua,"en-US,en;q=0.9","English (US)",size.first,size.second)
+        }
+        devices + listOf(
+            IgPreset("Android Phone • Compact",actual,"en-US,en;q=0.9","English (US)",360,800),
+            IgPreset("Android Phone • Standard",actual,"en-US,en;q=0.9","English (US)",390,844),
+            IgPreset("Android Phone • Large",actual,"en-US,en;q=0.9","English (US)",430,932),
+            IgPreset("Android Tablet • 7 inch",actual,"en-US,en;q=0.9","English (US)",600,960),
+            IgPreset("Android Tablet • 10 inch",actual,"en-US,en;q=0.9","English (US)",800,1280),
+            IgPreset("Android Tablet • Landscape",actual,"en-US,en;q=0.9","English (US)",1280,800),
+            IgPreset("Desktop Responsive • 1024",actual,"en-US,en;q=0.9","English (US)",1024,800),
+            IgPreset("Desktop Responsive • 1366",actual,"en-US,en;q=0.9","English (US)",1366,900),
+            IgPreset("Language Test • Hindi",actual,"hi-IN,hi;q=0.9,en;q=0.8","Hindi",390,844),
+            IgPreset("Language Test • English UK",actual,"en-GB,en;q=0.9","English (UK)",390,844),
+            IgPreset("Language Test • English US",actual,"en-US,en;q=0.9","English (US)",390,844)
         )
     }
 
@@ -162,9 +192,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     fun addTab() {
         if (tabs.size >= 10) { notice = "Maximum 10 tabs reached."; return }
         try {
-            val p = presets[1]
+            val p = presets.first()
             val profile = "ipr_ig_" + UUID.randomUUID().toString()
-            tabs.add(IgTab(UUID.randomUUID().toString(),profile,p,createWeb(profile,p)))
+            val id = UUID.randomUUID().toString()
+            tabs.add(IgTab(id,profile,p,createWeb(profile,p,initialUrl)))
             active = tabs.lastIndex
             notice = ""
         } catch (e: Exception) { notice = e.localizedMessage ?: "Could not create browser tab." }
@@ -249,7 +280,6 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
     }
 
-    var initialUrl by remember(uid) { mutableStateOf(IG_HOME) }
     LaunchedEffect(uid) {
         loadNumbers()
         try {
@@ -378,7 +408,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 Text("MY NUMBER",color=Color(0xFFDAE9FF),fontSize=8.sp,fontWeight=FontWeight.Bold)
                 Text(numberRows.getOrNull(selectedNumber)?.second ?: if(loadingNumbers) "Loading…" else "No visible number",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.ExtraBold,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("NEXT",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { if(numberRows.isNotEmpty()) selectedNumber=(selectedNumber+1)%numberRows.size })
+                    Text("NEXT",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                val filtered=numberRows.filter { countryFilter=="All countries" || it.first.equals(countryFilter,true) }
+                if(filtered.isNotEmpty()) {
+                    val next=filtered.indexOfFirst { it.second==numberRows.getOrNull(selectedNumber)?.second }
+                    val target=filtered[(next+1).mod(filtered.size)]
+                    selectedNumber=numberRows.indexOfFirst { it.second==target.second }.coerceAtLeast(0)
+                }
+            })
                     Spacer(Modifier.width(10.dp))
                     Text("COPY",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
                         numberRows.getOrNull(selectedNumber)?.second?.let { n -> val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; cm.setPrimaryClip(android.content.ClipData.newPlainText("Phone number",n)) }
@@ -420,6 +457,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         Row(Modifier.fillMaxWidth().background(Color(0xFF0D2D58)).padding(horizontal=6.dp,vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Text(if(showHidden) "HIDDEN NUMBERS ("+hiddenRows.size+")" else "VISIBLE NUMBERS ("+numberRows.size+")",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,
                 modifier=Modifier.clickable { showHidden=!showHidden }.padding(4.dp))
+            Box {
+                Text("COUNTRY ▾",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { countryMenu=true }.padding(4.dp))
+                DropdownMenu(expanded=countryMenu,onDismissRequest={countryMenu=false}) {
+                    val countries=numberRows.map { it.first }.filter { it.isNotBlank() }.distinct().sorted()
+                    DropdownMenuItem(text={Text("All countries")},onClick={countryFilter="All countries";countryMenu=false})
+                    countries.forEach { country -> DropdownMenuItem(text={Text(country)},onClick={countryFilter=country;countryMenu=false}) }
+                }
+            }
             Text("REFRESH",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { loadNumbers() }.padding(4.dp))
         }
         if(showHidden && hiddenRows.isNotEmpty()) Row(Modifier.fillMaxWidth().background(Color(0xFFEAF1FC)).padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
