@@ -450,7 +450,7 @@ private fun UsersScreen(onBack: () -> Unit) {
         db.collection("accountRequests").get().addOnSuccessListener { s ->
             requests=s.documents.map { d -> AccountRequest(d.id,d.getString("fullName")?:"Unnamed",d.getString("mobile")?:"",d.getString("email")?:"",d.getString("message")?:"",d.getString("status")?:"pending") }
             db.collection("users").get().addOnSuccessListener { us ->
-                users=us.documents.map { d -> U(d.id,d.getString("fullName")?:d.getString("email")?:d.id,d.getString("email")?:"",d.getString("status")?:"active") }
+                users=us.documents.filter { d -> d.getString("role")?.lowercase() != "admin" }.map { d -> U(d.id,d.getString("fullName")?:d.getString("email")?:d.id,d.getString("email")?:"",d.getString("status")?:"active") }
             }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load users" }
         }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load requests" }
     }
@@ -497,7 +497,17 @@ private fun UsersScreen(onBack: () -> Unit) {
                 StatusPill(u.status)
                 Row {
                     TextButton(onClick={target=u;edit=u.name}){Text("EDIT NAME")}
-                    TextButton(onClick={warn=u;wt="";wm="";enabled=true}){Text("WARNING ⚠️")}
+                    TextButton(onClick={
+                        warn=u;wt="";wm="";enabled=true;mode="temporary";mins="60"
+                        db.collection("userWarnings").document(u.uid).get().addOnSuccessListener { saved ->
+                            wt=saved.getString("title")?:""
+                            wm=saved.getString("message")?:""
+                            enabled=saved.getBoolean("enabled")?:true
+                            mode=saved.getString("mode")?:"temporary"
+                            val expiry=saved.getLong("expiresAt")
+                            if(expiry!=null) mins=(((expiry-System.currentTimeMillis()).coerceAtLeast(60000L))/60000L).toString()
+                        }
+                    }){Text("WARNING ⚠️")}
                 }
                 Row {
                     TextButton(onClick={saveUserChange(u.uid,mapOf("status" to if(u.status=="active") "blocked" else "active"),"Access status updated.")}){Text(if(u.status=="active") "BLOCK ACCESS" else "UNBLOCK")}
