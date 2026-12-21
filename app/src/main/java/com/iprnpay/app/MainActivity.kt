@@ -54,7 +54,7 @@ private val Blue = Color(0xFF1459B2)
 private val Gold = Color(0xFFFFC857)
 private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
-private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 private const val MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 private val auth by lazy { FirebaseAuth.getInstance() }
 // Firestore Android keeps a persistent on-device disk cache by default.
@@ -605,9 +605,10 @@ private fun PanelScreen(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.loadsImagesAutomatically = true
-                        // A wide layout viewport is required for sites that omit a viewport meta tag.
-                        settings.useWideViewPort = true
+                        // Request a true desktop CSS viewport when desktop mode is enabled.
+                        settings.useWideViewPort = desktopMode
                         settings.loadWithOverviewMode = desktopMode
+                        settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
                         settings.setSupportZoom(true)
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
@@ -619,8 +620,9 @@ private fun PanelScreen(
                     }
                 },
                 update = { view ->
-                    view.settings.useWideViewPort = true
+                    view.settings.useWideViewPort = desktopMode
                     view.settings.loadWithOverviewMode = desktopMode
+                    view.settings.layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
                     view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
                     view.settings.textZoom = 100
                     if (appliedDesktopMode != desktopMode) {
