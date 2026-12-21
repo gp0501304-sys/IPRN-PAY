@@ -103,7 +103,6 @@ internal fun MyNumbersSection(uid: String) {
     var settings by remember(uid) { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
     var identifiedOverrides by remember(uid) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var savedFilters by remember(uid) { mutableStateOf<List<SavedNumberFilter>>(emptyList()) }
-    var query by remember(uid) { mutableStateOf(prefs.getString("query", "").orEmpty()) }
     var country by remember(uid) { mutableStateOf(prefs.getString("country", "All countries") ?: "All countries") }
     var smsFilter by remember(uid) { mutableStateOf(prefs.getString("sms", "All numbers") ?: "All numbers") }
     var autoRefresh by remember(uid) { mutableStateOf(prefs.getBoolean("autoRefresh", false)) }
@@ -115,7 +114,8 @@ internal fun MyNumbersSection(uid: String) {
     var showSavedFilters by remember { mutableStateOf(false) }
     var showSaveFilter by remember { mutableStateOf(false) }
     var filterName by remember { mutableStateOf("") }
-    var showingHidden by remember { mutableStateOf(false) }
+    var showFilterMenu by remember { mutableStateOf(false) }
+    var showSaveFilterMenu by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<IprnNumber?>(null) }
     var noteText by remember { mutableStateOf("") }
     var settingsListener by remember { mutableStateOf<ListenerRegistration?>(null) }
@@ -202,8 +202,8 @@ internal fun MyNumbersSection(uid: String) {
             while (true) { delay(5 * 60 * 1000L); refreshNumbers() }
         }
     }
-    LaunchedEffect(query, country, smsFilter) {
-        prefs.edit().putString("query", query).putString("country", country).putString("sms", smsFilter).apply()
+    LaunchedEffect(country, smsFilter) {
+        prefs.edit().putString("country", country).putString("sms", smsFilter).apply()
         page = 0
     }
 
@@ -212,15 +212,19 @@ internal fun MyNumbersSection(uid: String) {
         val hidden = settings[numberDoc(n.number).id]?.get("hidden") == true
         val docId = numberDoc(n.number).id
         val identified = identifiedOverrides[docId] ?: (settings[docId]?.get("identified") == true || prefs.getBoolean("identified_$docId", false))
-        val matchesQuery = query.isBlank() || n.number.contains(query, true) || n.country.contains(query, true)
         val matchesCountry = country == "All countries" || n.country == country
+        val matchesStatus = when (smsFilter) {
+            "Hidden numbers" -> hidden
+            "Normal numbers" -> !hidden
+            else -> true // ALL NUMBERS includes both visible and hidden numbers.
+        }
         val matchesSms = when (smsFilter) {
             "SMS received" -> n.smsReceived
             "No SMS yet" -> !n.smsReceived
             "Identified" -> identified
             else -> true
         }
-        matchesQuery && matchesCountry && matchesSms && (hidden == showingHidden)
+        matchesCountry && matchesStatus && matchesSms
     }
     val pageCount = maxOf(1, (filtered.size + NUMBERS_PER_PAGE - 1) / NUMBERS_PER_PAGE)
     val safePage = page.coerceIn(0, pageCount - 1)
@@ -236,9 +240,7 @@ internal fun MyNumbersSection(uid: String) {
             }
             Text("${numbers.size} loaded", color = numbersBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        OutlinedTextField(query, { query = it }, label = { Text("Search number or country", fontSize = 11.sp) },
-            singleLine = true, modifier = Modifier.fillMaxWidth().height(42.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(
                 onClick = { showCountries = true },
                 modifier = Modifier.weight(1f).height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
@@ -249,28 +251,32 @@ internal fun MyNumbersSection(uid: String) {
                         maxLines = 1, fontSize = 9.sp, color = numbersBlue)
                 }
             }
-            Box {
+            Box(Modifier.weight(1f)) {
                 Surface(
-                    onClick = { showSms = true },
-                    modifier = Modifier.height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
+                    onClick = { showFilterMenu = true },
+                    modifier = Modifier.fillMaxWidth().height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
                     color = Color.White, shape = RoundedCornerShape(20.dp)
                 ) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
                         Text(smsFilter.uppercase(), fontSize = 9.sp, color = numbersBlue, maxLines = 1)
                     }
                 }
-                DropdownMenu(expanded = showSms, onDismissRequest = { showSms = false }) {
-                    listOf("All numbers", "SMS received", "No SMS yet", "Identified").forEach { option ->
-                        DropdownMenuItem(text = { Text(option) }, onClick = { smsFilter = option; showSms = false })
+                DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                    listOf("All numbers", "Normal numbers", "Hidden numbers", "SMS received", "No SMS yet", "Identified").forEach { option ->
+                        DropdownMenuItem(text = { Text(option) }, onClick = { smsFilter = option; showFilterMenu = false })
                     }
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { showSaveFilter = true }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)) { Text("SAVE FILTER", fontSize = 9.sp) }
-            TextButton(onClick = { showSavedFilters = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("SAVED", fontSize = 9.sp) }
-            TextButton(onClick = { showingHidden = !showingHidden; page = 0 }, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                Text(if (showingHidden) "← NORMAL NUMBERS" else "HIDDEN NUMBERS", fontSize = 9.sp)
+            Box(Modifier.weight(0.75f)) {
+                Surface(onClick = { showSaveFilterMenu = true },
+                    modifier = Modifier.fillMaxWidth().height(32.dp).border(1.dp, Color.Gray, RoundedCornerShape(20.dp)),
+                    color = Color.White, shape = RoundedCornerShape(20.dp)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("SAVE", fontSize = 9.sp, color = numbersBlue) }
+                }
+                DropdownMenu(expanded = showSaveFilterMenu, onDismissRequest = { showSaveFilterMenu = false }) {
+                    DropdownMenuItem(text = { Text("Save current filter") }, onClick = { showSaveFilterMenu = false; showSaveFilter = true })
+                    DropdownMenuItem(text = { Text("Saved filters") }, onClick = { showSaveFilterMenu = false; showSavedFilters = true })
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,7 +293,7 @@ internal fun MyNumbersSection(uid: String) {
         }
         if (!tokenReady || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message, color = numbersMuted, fontSize = 10.sp)
-        Text("${if (showingHidden) "Hidden" else "Normal"} • ${filtered.size} matching • Page ${safePage + 1}/$pageCount",
+        Text("${smsFilter} • ${filtered.size} matching • Page ${safePage + 1}/$pageCount",
             color = numbersBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(pageItems, key = { it.number }) { n ->
@@ -361,7 +367,7 @@ internal fun MyNumbersSection(uid: String) {
             if (name.isBlank()) message = "Enter a name for this filter."
             else {
                 val id = Base64.encodeToString(name.lowercase().toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-                savedFiltersRef.document(id).set(mapOf("name" to name, "query" to query, "country" to country,
+                savedFiltersRef.document(id).set(mapOf("name" to name, "query" to "", "country" to country,
                     "sms" to smsFilter, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
                     .addOnSuccessListener { message = "Filter saved to Firebase."; showSaveFilter = false; filterName = "" }
                     .addOnFailureListener { message = it.localizedMessage ?: "Could not save filter." }
@@ -375,8 +381,8 @@ internal fun MyNumbersSection(uid: String) {
                 items(savedFilters, key = { it.id }) { saved ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
-                            query = saved.query; country = saved.country; smsFilter = saved.sms
-                            showingHidden = false; page = 0; showSavedFilters = false
+                            country = saved.country; smsFilter = saved.sms
+                            page = 0; showSavedFilters = false
                         }, modifier = Modifier.weight(1f)) { Text(saved.name) }
                         TextButton(onClick = {
                             savedFiltersRef.document(saved.id).delete()
