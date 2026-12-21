@@ -46,3 +46,4 @@ jobs:
           retention-days: 14
 
 # Rebuild after bundled Chromium integration.
+# Trigger signed APK build for the IG CREATE privacy and compatibility update.
