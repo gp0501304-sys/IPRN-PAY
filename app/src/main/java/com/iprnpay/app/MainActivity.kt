@@ -29,6 +29,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 
 private val Navy = Color(0xFF071A3D)
 private val DeepBlue = Color(0xFF0A2858)
@@ -36,140 +40,174 @@ private val Blue = Color(0xFF1459B2)
 private val Gold = Color(0xFFFFC857)
 private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
+private val auth by lazy { FirebaseAuth.getInstance() }
+private val db by lazy { FirebaseFirestore.getInstance() }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         window.statusBarColor = android.graphics.Color.rgb(7, 26, 61)
         window.navigationBarColor = android.graphics.Color.rgb(7, 26, 61)
-        window.decorView.systemUiVisibility = 0
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent { IprnPayApp() }
     }
 }
 
-private enum class Screen { LOGIN, REQUEST, DASHBOARD }
-
-private data class TabInfo(
-    val label: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val heading: String,
-    val description: String
-)
+private enum class Screen { LOGIN, REQUEST, DASHBOARD, USERS }
+private data class AccountRequest(val id: String, val name: String, val mobile: String, val email: String, val message: String, val status: String)
 
 @Composable
 private fun IprnPayApp() {
     var screen by remember { mutableStateOf(Screen.LOGIN) }
-    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var fullName by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var requestedPassword by remember { mutableStateOf("") }
+    var requestEmail by remember { mutableStateOf("") }
     var requestMessage by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var requestPasswordVisible by remember { mutableStateOf(false) }
     var isAdmin by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var accountName by remember { mutableStateOf("") }
 
-    BackHandler(enabled = screen != Screen.LOGIN) {
-        if (screen == Screen.REQUEST) {
-            screen = Screen.LOGIN
-            notice = ""
-        } else {
-            screen = Screen.LOGIN
-            selectedTab = 0
-            notice = ""
-        }
+    fun signOut() {
+        auth.signOut()
+        screen = Screen.LOGIN
+        selectedTab = 0
+        isAdmin = false
+        email = ""
+        password = ""
+        notice = ""
     }
 
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Blue,
-            secondary = Gold,
-            background = Pale,
-            surface = Color.White
-        )
-    ) {
+    BackHandler(enabled = screen != Screen.LOGIN) {
+        screen = when (screen) {
+            Screen.USERS -> Screen.DASHBOARD
+            Screen.REQUEST, Screen.DASHBOARD -> Screen.LOGIN
+            Screen.LOGIN -> Screen.LOGIN
+        }
+        notice = ""
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Gold, background = Pale, surface = Color.White)) {
         when (screen) {
             Screen.LOGIN -> LoginScreen(
-                username = username,
-                onUsername = { username = it },
-                password = password,
-                onPassword = { password = it },
-                passwordVisible = passwordVisible,
-                onTogglePassword = { passwordVisible = !passwordVisible },
-                notice = notice,
+                email, { email = it }, password, { password = it }, passwordVisible,
+                { passwordVisible = !passwordVisible }, notice, busy,
                 onSignIn = {
-                    notice = "Secure sign-in is not connected yet. Connect the approved-account authentication service before using real accounts."
+                    if (email.isBlank() || password.isBlank()) {
+                        notice = "Enter your email address and password."
+                    } else {
+                        busy = true
+                        notice = ""
+                        auth.signInWithEmailAndPassword(email.trim(), password)
+                            .addOnCompleteListener { task ->
+                                if (!task.isSuccessful) {
+                                    busy = false
+                                    notice = task.exception?.localizedMessage ?: "Sign-in failed."
+                                } else {
+                                    val user = auth.currentUser
+                                    if (user == null) {
+                                        busy = false
+                                        notice = "Authentication session was not found."
+                                    } else {
+                                        db.collection("users").document(user.uid).get()
+                                            .addOnSuccessListener { doc ->
+                                                busy = false
+                                                val role = doc.getString("role")?.lowercase()
+                                                val status = doc.getString("status")?.lowercase()
+                                                if (!doc.exists() || status != "active" || (role != "admin" && role != "user" && role != "client")) {
+                                                    auth.signOut()
+                                                    notice = "This account is not active or has no valid access role. Contact the administrator."
+                                                } else {
+                                                    isAdmin = role == "admin"
+                                                    accountName = doc.getString("fullName") ?: user.email.orEmpty()
+                                                    selectedTab = 0
+                                                    screen = Screen.DASHBOARD
+                                                }
+                                            }
+                                            .addOnFailureListener { e ->
+                                                busy = false
+                                                auth.signOut()
+                                                notice = e.localizedMessage ?: "Could not verify your account role."
+                                            }
+                                    }
+                                }
+                            }
+                    }
                 },
                 onRequest = { notice = ""; screen = Screen.REQUEST },
-                onPreview = { admin ->
-                    isAdmin = admin
-                    selectedTab = 0
-                    notice = ""
-                    screen = Screen.DASHBOARD
+                onForgot = {
+                    if (email.isBlank()) notice = "Enter your email address first, then tap Forgot password."
+                    else {
+                        busy = true
+                        auth.sendPasswordResetEmail(email.trim()).addOnCompleteListener { task ->
+                            busy = false
+                            notice = if (task.isSuccessful) "Password reset email sent. Check your inbox." else (task.exception?.localizedMessage ?: "Could not send reset email.")
+                        }
+                    }
                 }
             )
             Screen.REQUEST -> RequestScreen(
-                fullName = fullName, onFullName = { fullName = it },
-                mobile = mobile, onMobile = { mobile = it },
-                email = email, onEmail = { email = it },
-                requestedPassword = requestedPassword,
-                onRequestedPassword = { requestedPassword = it },
-                passwordVisible = requestPasswordVisible,
-                onTogglePassword = { requestPasswordVisible = !requestPasswordVisible },
-                message = requestMessage, onMessage = { requestMessage = it },
-                onBack = { screen = Screen.LOGIN },
+                fullName, { fullName = it }, mobile, { mobile = it },
+                requestEmail, { requestEmail = it }, requestMessage, { requestMessage = it },
+                notice, busy,
+                onBack = { screen = Screen.LOGIN; notice = "" },
                 onSubmit = {
-                    notice = if (fullName.isBlank() || mobile.isBlank() || requestedPassword.isBlank()) {
-                        "Please enter your name, mobile number and requested password."
+                    if (fullName.isBlank() || mobile.isBlank()) {
+                        notice = "Enter your full name and mobile number."
                     } else {
-                        "Your request is ready. Secure request submission will work after the backend is connected."
+                        busy = true
+                        val data = hashMapOf(
+                            "fullName" to fullName.trim(),
+                            "mobile" to mobile.trim(),
+                            "email" to requestEmail.trim(),
+                            "message" to requestMessage.trim(),
+                            "status" to "pending",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                        db.collection("accountRequests").add(data)
+                            .addOnSuccessListener {
+                                busy = false
+                                notice = "Your account request was submitted. The administrator will review it."
+                                fullName = ""; mobile = ""; requestEmail = ""; requestMessage = ""
+                            }
+                            .addOnFailureListener { e ->
+                                busy = false
+                                notice = e.localizedMessage ?: "Could not submit your request. Please try again."
+                            }
                     }
-                },
-                notice = notice
-            )
-            Screen.DASHBOARD -> DashboardScreen(
-                isAdmin = isAdmin,
-                selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
-                onLogout = {
-                    screen = Screen.LOGIN
-                    username = ""
-                    password = ""
-                    selectedTab = 0
                 }
             )
+            Screen.DASHBOARD -> DashboardScreen(
+                isAdmin = isAdmin, selectedTab = selectedTab,
+                onSelectTab = { selectedTab = it },
+                onOpenUsers = { screen = Screen.USERS },
+                onLogout = { signOut() },
+                accountName = accountName
+            )
+            Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
         }
     }
 }
 
 @Composable
 private fun LoginScreen(
-    username: String,
-    onUsername: (String) -> Unit,
-    password: String,
-    onPassword: (String) -> Unit,
-    passwordVisible: Boolean,
-    onTogglePassword: () -> Unit,
-    notice: String,
-    onSignIn: () -> Unit,
-    onRequest: () -> Unit,
-    onPreview: (Boolean) -> Unit
+    email: String, onEmail: (String) -> Unit, password: String, onPassword: (String) -> Unit,
+    passwordVisible: Boolean, onTogglePassword: () -> Unit, notice: String, busy: Boolean,
+    onSignIn: () -> Unit, onRequest: () -> Unit, onForgot: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(Pale)) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BrandHeader()
             Spacer(Modifier.height(24.dp))
-            Column(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(26.dp))
-                    .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(26.dp)).padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(26.dp)).border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(26.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(62.dp).background(Color(0xFFFFF2D4), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Lock, null, tint = Blue, modifier = Modifier.size(30.dp))
                 }
@@ -177,19 +215,13 @@ private fun LoginScreen(
                 Text("WELCOME BACK", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Sign in to continue to IPRN PAY", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(22.dp))
-                PayField("Email / Username", username, onUsername, Icons.Default.Person, KeyboardType.Email)
+                PayField("Email address", email, onEmail, Icons.Default.Person, KeyboardType.Email)
                 SecurePasswordField(password, onPassword, passwordVisible, onTogglePassword)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(
-                        "Forgot password?",
-                        color = Blue,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { }.padding(vertical = 5.dp)
-                    )
+                    Text("Forgot password?", color = Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onForgot).padding(vertical = 5.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                GoldBlueButton("SIGN IN", Icons.Default.Login, onSignIn)
+                GoldBlueButton(if (busy) "PLEASE WAIT..." else "SIGN IN", Icons.Default.Login, onSignIn, busy)
                 Spacer(Modifier.height(17.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(Modifier.weight(1f), color = Color(0xFFE2E8F2))
@@ -197,36 +229,15 @@ private fun LoginScreen(
                     HorizontalDivider(Modifier.weight(1f), color = Color(0xFFE2E8F2))
                 }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onRequest,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.4.dp, Blue)
-                ) {
+                OutlinedButton(onClick = onRequest, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(15.dp), border = androidx.compose.foundation.BorderStroke(1.4.dp, Blue)) {
                     Icon(Icons.Default.PersonAddAlt1, null, tint = Blue)
                     Spacer(Modifier.width(8.dp))
                     Text("REQUEST AN ACCOUNT", color = Blue, fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
                 }
-                if (notice.isNotBlank()) {
-                    Spacer(Modifier.height(14.dp))
-                    NoticeCard(notice)
-                }
+                if (notice.isNotBlank()) { Spacer(Modifier.height(14.dp)); NoticeCard(notice) }
             }
             Spacer(Modifier.height(18.dp))
-            Text("DASHBOARD DESIGN PREVIEW", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { onPreview(false) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
-                    Icon(Icons.Default.Person, null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("CLIENT PREVIEW", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(onClick = { onPreview(true) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp)) {
-                    Icon(Icons.Default.AdminPanelSettings, null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("ADMIN PREVIEW", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            Text("SECURE ACCOUNT ACCESS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Spacer(Modifier.height(18.dp))
             Text("© IPRN PAY  •  SIMPLE  •  SECURE  •  SMART", color = Color(0xFF8A96AA), fontSize = 9.sp, letterSpacing = .6.sp)
         }
@@ -235,24 +246,14 @@ private fun LoginScreen(
 
 @Composable
 private fun RequestScreen(
-    fullName: String, onFullName: (String) -> Unit,
-    mobile: String, onMobile: (String) -> Unit,
-    email: String, onEmail: (String) -> Unit,
-    requestedPassword: String, onRequestedPassword: (String) -> Unit,
-    passwordVisible: Boolean, onTogglePassword: () -> Unit,
-    message: String, onMessage: (String) -> Unit,
-    onBack: () -> Unit, onSubmit: () -> Unit, notice: String
+    fullName: String, onFullName: (String) -> Unit, mobile: String, onMobile: (String) -> Unit,
+    email: String, onEmail: (String) -> Unit, message: String, onMessage: (String) -> Unit,
+    notice: String, busy: Boolean, onBack: () -> Unit, onSubmit: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BrandHeader()
         Spacer(Modifier.height(18.dp))
-        Column(
-            Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp))
-                .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(24.dp)).padding(18.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(24.dp)).border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(24.dp)).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Blue) }
                 Column {
@@ -264,172 +265,198 @@ private fun RequestScreen(
             PayField("Full name", fullName, onFullName, Icons.Default.Badge)
             PayField("Mobile number", mobile, onMobile, Icons.Default.Phone, KeyboardType.Phone)
             PayField("Email address (optional)", email, onEmail, Icons.Default.Email, KeyboardType.Email)
-            SecurePasswordField(requestedPassword, onRequestedPassword, passwordVisible, onTogglePassword, "Requested password")
-            OutlinedTextField(
-                value = message, onValueChange = onMessage,
-                label = { Text("Message (optional)") },
-                leadingIcon = { Icon(Icons.Default.Message, null, tint = Blue) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                shape = RoundedCornerShape(15.dp), minLines = 2
-            )
-            GoldBlueButton("SUBMIT ACCOUNT REQUEST", Icons.Default.Send, onSubmit)
-            if (notice.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                NoticeCard(notice)
-            }
+            OutlinedTextField(value = message, onValueChange = onMessage, label = { Text("Message (optional)") }, leadingIcon = { Icon(Icons.Default.Message, null, tint = Blue) }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(15.dp), minLines = 2)
+            GoldBlueButton(if (busy) "SUBMITTING..." else "SUBMIT ACCOUNT REQUEST", Icons.Default.Send, onSubmit, busy)
+            if (notice.isNotBlank()) { Spacer(Modifier.height(12.dp)); NoticeCard(notice) }
             Spacer(Modifier.height(10.dp))
-            Text(
-                "Your email option is retained. Only administrator-approved accounts can sign in.",
-                color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Text("After approval, the administrator will arrange your secure sign-in account. Passwords are never collected or stored in account requests.", color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun DashboardScreen(
-    isAdmin: Boolean,
-    selectedTab: Int,
-    onSelectTab: (Int) -> Unit,
-    onLogout: () -> Unit
+    isAdmin: Boolean, selectedTab: Int, onSelectTab: (Int) -> Unit,
+    onOpenUsers: () -> Unit, onLogout: () -> Unit, accountName: String
 ) {
-    val clientTabs = listOf(
-        TabInfo("ME", Icons.Default.Person, "ME", "Your account and profile overview."),
-        TabInfo("PANAL", Icons.Default.Dashboard, "PANAL", "Your panel workspace will appear here."),
-        TabInfo("IG CREATE", Icons.Default.CameraAlt, "IG CREATE", "Instagram creation tools will appear here."),
-        TabInfo("MY NUMBERS", Icons.Default.PhoneAndroid, "MY NUMBERS", "Your saved and assigned numbers will appear here."),
-        TabInfo("MY MESSEGES", Icons.Default.Markunread, "MY MESSEGES", "Your messages will appear here.")
-    )
-    val adminTabs = clientTabs.toMutableList().also {
-        it[4] = TabInfo("MESSEGES", Icons.Default.Markunread, "MESSEGES", "Administrator message management will appear here.")
-        it.add(TabInfo("ADMIN", Icons.Default.AdminPanelSettings, "ADMIN", "Administrator controls and account management."))
-    }
+    val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
+    val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
     val tabs = if (isAdmin) adminTabs else clientTabs
+    val icons = listOf(Icons.Default.Person, Icons.Default.Dashboard, Icons.Default.CameraAlt, Icons.Default.PhoneAndroid, Icons.Default.Markunread, Icons.Default.AdminPanelSettings)
     val current = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
-
-    Scaffold(
-        containerColor = Pale,
-        topBar = {
-            Row(
-                Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                androidx.compose.foundation.Image(
-                    painter = painterResource(R.drawable.iprn_pay_icon),
-                    contentDescription = "IPRN PAY logo",
-                    modifier = Modifier.size(42.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("IPRN PAY", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = .7.sp)
-                    Text(if (isAdmin) "ADMINISTRATOR WORKSPACE" else "CLIENT WORKSPACE", color = Color(0xFFD8E5FA), fontSize = 8.sp, letterSpacing = 1.sp)
-                }
-                Surface(color = Color(0x22FFFFFF), shape = RoundedCornerShape(50)) {
-                    Text(if (isAdmin) "ADMIN" else "CLIENT", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
-                }
+    Scaffold(containerColor = Pale, topBar = {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(painter = painterResource(R.drawable.iprn_pay_icon), contentDescription = "IPRN PAY logo", modifier = Modifier.size(42.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("IPRN PAY", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = .7.sp)
+                Text(if (isAdmin) "ADMINISTRATOR WORKSPACE" else "CLIENT WORKSPACE", color = Color(0xFFD8E5FA), fontSize = 8.sp, letterSpacing = 1.sp)
             }
-        },
-        bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(top = 5.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    val active = selectedTab == index
-                    Column(
-                        Modifier.weight(1f).padding(horizontal = 1.dp).background(
-                            if (active) Color(0xFF244777) else Color.Transparent,
-                            RoundedCornerShape(12.dp)
-                        ).clickable { onSelectTab(index) }.padding(horizontal = 1.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = if (active) Gold else Color(0xFFB8C8E0), modifier = Modifier.size(if (isAdmin) 19.dp else 21.dp))
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            tab.label, color = if (active) Gold else Color.White,
-                            fontSize = if (isAdmin) 7.sp else 8.sp,
-                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            textAlign = TextAlign.Center, maxLines = 2, lineHeight = 9.sp
-                        )
-                    }
+            Surface(color = Color(0x22FFFFFF), shape = RoundedCornerShape(50)) { Text(if (isAdmin) "ADMIN" else "USER", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) }
+        }
+    }, bottomBar = {
+        Row(Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(top = 5.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEachIndexed { index, tab ->
+                val active = selectedTab == index
+                Column(Modifier.weight(1f).padding(horizontal = 1.dp).background(if (active) Color(0xFF244777) else Color.Transparent, RoundedCornerShape(12.dp)).clickable { onSelectTab(index) }.padding(horizontal = 1.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icons[index], contentDescription = tab, tint = if (active) Gold else Color(0xFFB8C8E0), modifier = Modifier.size(if (isAdmin) 19.dp else 21.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(tab, color = if (active) Gold else Color.White, fontSize = if (isAdmin) 7.sp else 8.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 9.sp)
                 }
             }
         }
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                Modifier.fillMaxWidth().background(
-                    Brush.linearGradient(listOf(Color(0xFF164D98), Color(0xFF071A3D))),
-                    RoundedCornerShape(24.dp)
-                ).padding(19.dp)
-            ) {
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF164D98), Color(0xFF071A3D))), RoundedCornerShape(24.dp)).padding(19.dp)) {
                 Column {
                     Text(if (isAdmin) "ADMIN DASHBOARD" else "WELCOME TO YOUR SPACE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                     Spacer(Modifier.height(7.dp))
-                    Text(current.heading, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (selectedTab == 0) "Hello, ${accountName.ifBlank { if (isAdmin) "Administrator" else "User" }}" else current, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(5.dp))
-                    Text(current.description, color = Color(0xFFD4E2F8), fontSize = 12.sp)
+                    Text(if (isAdmin) "Manage your IPRN PAY workspace." else "Your IPRN PAY account workspace.", color = Color(0xFFD4E2F8), fontSize = 12.sp)
                 }
-            }
-            if (selectedTab == 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MiniMetric("ACCOUNT", if (isAdmin) "ADMIN" else "CLIENT", Icons.Default.VerifiedUser, Modifier.weight(1f))
-                    MiniMetric("ACCESS", "PREVIEW", Icons.Default.Visibility, Modifier.weight(1f))
-                }
-            }
-            Column(
-                Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp))
-                    .border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(current.icon, null, tint = Blue, modifier = Modifier.size(23.dp))
-                    }
-                    Spacer(Modifier.width(11.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(current.heading, color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(if (isAdmin && selectedTab == 5) "Admin-only section" else "Your selected section", color = Muted, fontSize = 10.sp)
-                    }
-                }
-                Spacer(Modifier.height(15.dp))
-                Text(current.description, color = Color(0xFF53647E), fontSize = 13.sp)
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "This section is ready for its features to be added in a later step.",
-                    color = Muted, fontSize = 11.sp
-                )
             }
             if (isAdmin && selectedTab == 5) {
-                InfoTile(Icons.Default.AdminPanelSettings, "ADMIN ACCESS", "Only verified administrator accounts should be allowed to open this section.")
-                InfoTile(Icons.Default.ManageAccounts, "ACCOUNT CONTROL", "Administrator tools and account approvals can be added here.")
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
+                    Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Administrator tools", color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("USERS", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(icons[selectedTab.coerceIn(0, icons.lastIndex)], null, tint = Blue, modifier = Modifier.size(23.dp)) }
+                        Spacer(Modifier.width(11.dp))
+                        Column {
+                            Text(current, color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(if (isAdmin) "Administrator section" else "Your selected section", color = Muted, fontSize = 10.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(if (selectedTab == 0) "Signed in and verified with Firebase." else "This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
+                }
             }
-            InfoTile(Icons.Default.AutoAwesome, "IPRN PAY", "A polished workspace with dedicated navigation for each section.")
             OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Default.Logout, null)
-                Spacer(Modifier.width(8.dp))
-                Text("LOG OUT", fontWeight = FontWeight.Bold)
+                Icon(Icons.Default.Logout, null); Spacer(Modifier.width(8.dp)); Text("LOG OUT", fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
+private fun UsersScreen(onBack: () -> Unit) {
+    var requests by remember { mutableStateOf<List<AccountRequest>>(emptyList()) }
+    var users by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var notice by remember { mutableStateOf("") }
+    fun refresh() {
+        loading = true
+        db.collection("accountRequests").get()
+            .addOnSuccessListener { snap ->
+                requests = snap.documents.map { d ->
+                    AccountRequest(d.id, d.getString("fullName") ?: "Unnamed", d.getString("mobile") ?: "", d.getString("email") ?: "", d.getString("message") ?: "", d.getString("status") ?: "pending")
+                }
+                db.collection("users").get()
+                    .addOnSuccessListener { userSnap ->
+                        users = userSnap.documents.map { d -> (d.getString("fullName") ?: d.getString("email") ?: d.id) to (d.getString("role") ?: "user") }
+                        loading = false
+                    }
+                    .addOnFailureListener { e -> loading = false; notice = e.localizedMessage ?: "Could not load users." }
+            }
+            .addOnFailureListener { e -> loading = false; notice = e.localizedMessage ?: "Could not load account requests." }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Blue) }
+            Column(Modifier.weight(1f)) {
+                Text("USERS", color = Navy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Account approvals and registered users", color = Muted, fontSize = 11.sp)
+            }
+            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh", tint = Blue) }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (notice.isNotBlank()) NoticeCard(notice)
+        if (loading) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue); Spacer(Modifier.height(12.dp)) }
+        SectionHeading("ACCOUNT REQUESTS", "${requests.count { it.status == "pending" }} PENDING")
+        if (requests.isEmpty() && !loading) EmptyCard("No account requests yet.")
+        requests.forEach { req ->
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).background(Color.White, RoundedCornerShape(17.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(17.dp)).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(req.name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(req.mobile, color = Muted, fontSize = 11.sp)
+                        if (req.email.isNotBlank()) Text(req.email, color = Muted, fontSize = 11.sp)
+                    }
+                    StatusPill(req.status)
+                }
+                if (req.message.isNotBlank()) { Spacer(Modifier.height(7.dp)); Text(req.message, color = Color(0xFF53647E), fontSize = 11.sp) }
+                if (req.status == "pending") {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            db.collection("accountRequests").document(req.id).update("status", "approved")
+                                .addOnSuccessListener { notice = "Request marked approved. Create the user's Firebase Authentication account and users profile before they can sign in."; refresh() }
+                                .addOnFailureListener { e -> notice = e.localizedMessage ?: "Approval failed." }
+                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("APPROVE", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            db.collection("accountRequests").document(req.id).update("status", "rejected")
+                                .addOnSuccessListener { notice = "Request rejected."; refresh() }
+                                .addOnFailureListener { e -> notice = e.localizedMessage ?: "Could not reject request." }
+                        }, modifier = Modifier.weight(1f)) { Text("REJECT", fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SectionHeading("REGISTERED ACCOUNTS", "${users.size} TOTAL")
+        if (users.isEmpty() && !loading) EmptyCard("No user profiles found.")
+        users.forEach { (name, role) ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color.White, RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AccountCircle, null, tint = Blue, modifier = Modifier.size(25.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(name, color = Navy, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                StatusPill(role)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, trailing: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Navy, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.weight(1f))
+        Text(trailing, color = Blue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StatusPill(value: String) {
+    Surface(color = if (value.lowercase() == "pending") Color(0xFFFFF1D1) else if (value.lowercase() == "approved" || value.lowercase() == "active" || value.lowercase() == "admin" || value.lowercase() == "user") Color(0xFFE4F5EC) else Color(0xFFFCE9E9), shape = RoundedCornerShape(30.dp)) {
+        Text(value.uppercase(), color = Navy, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun EmptyCard(text: String) {
+    Surface(color = Color.White, shape = RoundedCornerShape(14.dp)) { Text(text, color = Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(15.dp)) }
+}
+
+@Composable
 private fun BrandHeader() {
-    Row(
-        Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, Blue)), RoundedCornerShape(22.dp)).padding(15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.iprn_pay_icon),
-            contentDescription = "IPRN PAY logo",
-            modifier = Modifier.size(56.dp)
-        )
+    Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, Blue)), RoundedCornerShape(22.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Image(painter = painterResource(R.drawable.iprn_pay_icon), contentDescription = "IPRN PAY logo", modifier = Modifier.size(56.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("IPRN PAY", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
@@ -440,89 +467,25 @@ private fun BrandHeader() {
 }
 
 @Composable
-private fun PayField(
-    label: String, value: String, onValue: (String) -> Unit,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    type: KeyboardType = KeyboardType.Text
-) {
-    OutlinedTextField(
-        value = value, onValueChange = onValue, label = { Text(label) },
-        leadingIcon = { Icon(icon, null, tint = Blue) },
-        keyboardOptions = KeyboardOptions(keyboardType = type),
-        singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        shape = RoundedCornerShape(15.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFFD4DDEC),
-            focusedLabelColor = Blue, cursorColor = Blue
-        )
-    )
+private fun PayField(label: String, value: String, onValue: (String) -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector, type: KeyboardType = KeyboardType.Text) {
+    OutlinedTextField(value = value, onValueChange = onValue, label = { Text(label) }, leadingIcon = { Icon(icon, null, tint = Blue) }, keyboardOptions = KeyboardOptions(keyboardType = type), singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFFD4DDEC), focusedLabelColor = Blue, cursorColor = Blue))
 }
 
 @Composable
-private fun SecurePasswordField(
-    value: String, onValue: (String) -> Unit,
-    visible: Boolean, onToggle: () -> Unit,
-    label: String = "Password"
-) {
-    OutlinedTextField(
-        value = value, onValueChange = onValue, label = { Text(label) },
-        leadingIcon = { Icon(Icons.Default.Lock, null, tint = Blue) },
-        trailingIcon = {
-            IconButton(onClick = onToggle) {
-                Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (visible) "Hide password" else "Show password", tint = Muted)
-            }
-        },
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(15.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFFD4DDEC))
-    )
+private fun SecurePasswordField(value: String, onValue: (String) -> Unit, visible: Boolean, onToggle: () -> Unit, label: String = "Password") {
+    OutlinedTextField(value = value, onValueChange = onValue, label = { Text(label) }, leadingIcon = { Icon(Icons.Default.Lock, null, tint = Blue) }, trailingIcon = {
+        IconButton(onClick = onToggle) { Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (visible) "Hide password" else "Show password", tint = Muted) }
+    }, visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Color(0xFFD4DDEC)))
 }
 
 @Composable
-private fun GoldBlueButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
-    Button(
-        onClick = action, modifier = Modifier.fillMaxWidth().height(54.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Blue)
-    ) {
-        Icon(icon, null, tint = Gold)
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = .8.sp)
+private fun GoldBlueButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit, enabled: Boolean = true) {
+    Button(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+        Icon(icon, null, tint = Gold); Spacer(Modifier.width(10.dp)); Text(label, color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = .8.sp)
     }
 }
 
 @Composable
 private fun NoticeCard(text: String) {
-    Surface(color = Color(0xFFEAF1FC), shape = RoundedCornerShape(13.dp)) {
-        Text(text, color = Navy, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(12.dp))
-    }
-}
-
-@Composable
-private fun MiniMetric(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Column(modifier.background(Color.White, RoundedCornerShape(17.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(17.dp)).padding(13.dp)) {
-        Icon(icon, null, tint = Blue, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(7.dp))
-        Text(title, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = Navy, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-    }
-}
-
-@Composable
-private fun InfoTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String) {
-    Row(
-        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(17.dp))
-            .border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(17.dp)).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(38.dp).background(Color(0xFFFFF2D5), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Blue)
-        }
-        Spacer(Modifier.width(11.dp))
-        Column {
-            Text(title, color = Navy, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-            Text(detail, color = Muted, fontSize = 10.sp)
-        }
-    }
+    Surface(color = Color(0xFFEAF1FC), shape = RoundedCornerShape(13.dp)) { Text(text, color = Navy, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(12.dp)) }
 }
