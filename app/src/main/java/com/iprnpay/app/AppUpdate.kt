@@ -100,7 +100,7 @@ fun MandatoryUpdateScreen(info: AppUpdateInfo) {
     }
 
     fun installDownloadedApk() {
-        if (!context.packageManager.canRequestPackageInstalls()) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             notice = "Allow installs from this app, return here, then tap INSTALL UPDATE again."
@@ -211,8 +211,8 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
         Button(onClick = {
             val code = versionCode.toLongOrNull()
             val uri = runCatching { Uri.parse(apkUrl) }.getOrNull()
-            if (code == null || code <= BuildConfig.VERSION_CODE || versionName.isBlank()) {
-                notice = "Enter a version code greater than this app's installed build (${BuildConfig.VERSION_CODE}) and a version name."
+            if (code == null || code < BuildConfig.VERSION_CODE || versionName.isBlank()) {
+                notice = "Enter a version code at least this app's installed build (${BuildConfig.VERSION_CODE}) and a version name."
             } else if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
                 notice = "Enter the direct HTTPS APK asset URL from GitHub Releases."
             } else {
