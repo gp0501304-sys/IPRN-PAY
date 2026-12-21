@@ -1920,7 +1920,7 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                 clients = loaded
                 loading = false
                 if (source == Source.CACHE && snapshot.isEmpty()) loadClients(Source.SERVER)
-                else refreshBalances(loaded, Source.CACHE)
+                else refreshBalances(loaded, source)
             }
             .addOnFailureListener { error ->
                 loading = false
