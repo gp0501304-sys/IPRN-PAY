@@ -101,6 +101,7 @@ internal fun MyNumbersSection(uid: String) {
     var tokenReady by remember(uid) { mutableStateOf(false) }
     var numbers by remember(uid) { mutableStateOf<List<IprnNumber>>(emptyList()) }
     var settings by remember(uid) { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
+    var identifiedOverrides by remember(uid) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var savedFilters by remember(uid) { mutableStateOf<List<SavedNumberFilter>>(emptyList()) }
     var query by remember(uid) { mutableStateOf(prefs.getString("query", "").orEmpty()) }
     var country by remember(uid) { mutableStateOf(prefs.getString("country", "All countries") ?: "All countries") }
@@ -209,7 +210,8 @@ internal fun MyNumbersSection(uid: String) {
     val countries = listOf("All countries") + numbers.map { it.country }.distinct().sorted()
     val filtered = numbers.filter { n ->
         val hidden = settings[numberDoc(n.number).id]?.get("hidden") == true
-        val identified = settings[numberDoc(n.number).id]?.get("identified") == true
+        val docId = numberDoc(n.number).id
+        val identified = identifiedOverrides[docId] ?: (settings[docId]?.get("identified") == true || prefs.getBoolean("identified_$docId", false))
         val matchesQuery = query.isBlank() || n.number.contains(query, true) || n.country.contains(query, true)
         val matchesCountry = country == "All countries" || n.country == country
         val matchesSms = when (smsFilter) {
@@ -279,7 +281,7 @@ internal fun MyNumbersSection(uid: String) {
                 val docId = numberDoc(n.number).id
                 val state = settings[docId].orEmpty()
                 val hidden = state["hidden"] == true
-                val identified = state["identified"] == true
+                val identified = identifiedOverrides[docId] ?: (state["identified"] == true || prefs.getBoolean("identified_$docId", false))
                 val note = state["note"] as? String ?: ""
                 Column(Modifier.fillMaxWidth().background(Color(0xFF102D5B), RoundedCornerShape(13.dp))
                     .border(1.dp, Color(0xFFB7D5FF), RoundedCornerShape(13.dp)).padding(9.dp),
@@ -298,13 +300,20 @@ internal fun MyNumbersSection(uid: String) {
                         color = Color(0xFFD7E6FF), fontSize = 9.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = identified, onCheckedChange = { checked ->
-                            numberDoc(n.number).set(mapOf("identified" to checked, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                                .addOnFailureListener { message = it.localizedMessage ?: "Could not save identification." }
+                            // Keep this personal marker local; no unapproved Firebase write.
+                            identifiedOverrides = identifiedOverrides + (docId to checked)
+                            prefs.edit().putBoolean("identified_$docId", checked).apply()
                         }, modifier = Modifier.size(30.dp))
                         Text("Identified", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
                         TextButton(onClick = {
-                            numberDoc(n.number).set(mapOf("hidden" to !hidden, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                                .addOnFailureListener { message = it.localizedMessage ?: "Could not update hidden status." }
+                            val nextHidden = !hidden
+                            settings = settings + (docId to (state + ("hidden" to nextHidden)))
+                            message = if (nextHidden) "Number moved to Hidden Numbers." else "Number restored to Normal Numbers."
+                            numberDoc(n.number).set(mapOf("hidden" to nextHidden, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                                .addOnFailureListener {
+                                    settings = settings + (docId to state)
+                                    message = it.localizedMessage ?: "Could not update hidden status."
+                                }
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text(if (hidden) "RESTORE" else "HIDE", color = Color(0xFFFFD77A), fontSize = 10.sp)
                         }
@@ -372,9 +381,16 @@ internal fun MyNumbersSection(uid: String) {
                 val value = noteText.trim()
                 val update = if (value.isBlank()) mapOf("note" to FieldValue.delete(), "updatedAt" to FieldValue.serverTimestamp())
                     else mapOf("note" to value, "updatedAt" to FieldValue.serverTimestamp())
+                val docId = numberDoc(target.number).id
+                val previous = settings[docId].orEmpty()
+                val optimistic = if (value.isBlank()) previous - "note" else previous + ("note" to value)
+                settings = settings + (docId to optimistic)
                 numberDoc(target.number).set(update, SetOptions.merge())
                     .addOnSuccessListener { message = "Note saved to Firebase."; noteTarget = null }
-                    .addOnFailureListener { message = it.localizedMessage ?: "Could not save note." }
+                    .addOnFailureListener {
+                        settings = settings + (docId to previous)
+                        message = it.localizedMessage ?: "Could not save note."
+                    }
             }) { Text("SAVE") } },
             dismissButton = { Row {
                 if (settings[numberDoc(target.number).id]?.get("note") != null) TextButton(onClick = {
