@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Color as AColor
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.RenderProcessGoneDetail
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -76,6 +79,16 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     var noteText by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
+    var hiddenRows by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
+    var adminUsers by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
+    var urlTargetUid by remember { mutableStateOf<String?>(null) }
+    var urlTargetLabel by remember { mutableStateOf("DEFAULT FOR ALL USERS") }
+    var urlEditor by remember { mutableStateOf(false) }
+    var announcementEditor by remember { mutableStateOf(false) }
+    var announcementDraft by remember { mutableStateOf("") }
+    var announcementEnabled by remember { mutableStateOf(false) }
+    var profileInfo by remember { mutableStateOf("ANDROID PHONE • ENGLISH (US)") }
 
     val presets = remember {
         val mobile = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -120,9 +133,27 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         view.settings.allowFileAccess = false
         view.settings.allowContentAccess = false
         view.settings.userAgentString = p.ua
+        view.webChromeClient = WebChromeClient()
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean =
-                !(url.startsWith("https://",true) || url.startsWith("http://",true))
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                val scheme = request.url.scheme.orEmpty()
+                return !(scheme.equals("https",true) || scheme.equals("http",true)) || request.url.host.isNullOrBlank()
+            }
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(v: WebView, raw: String): Boolean =
+                !(raw.startsWith("https://",true) || raw.startsWith("http://",true))
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                val index = tabs.indexOfFirst { it.web === v }
+                if (index >= 0) {
+                    val old = tabs[index]
+                    try {
+                        val replacement = createWeb(old.profile, old.preset, IG_HOME)
+                        tabs[index] = old.copy(web = replacement)
+                        notice = "Browser tab recovered after a WebView error."
+                    } catch (e: Exception) { notice = e.localizedMessage ?: "Browser recovery failed." }
+                }
+                return true
+            }
         }
         view.loadUrl(url)
         return view
@@ -169,7 +200,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                     apiToken = if (config.getBoolean("enabled") == true) config.getString("token").orEmpty() else ""
                 } catch (_: Exception) { }
             }
-            if (numberRows.isEmpty() && apiToken.isNotBlank()) {
+            if (apiToken.isNotBlank()) {
                 try {
                     numberRows = fetchIgNumbers(apiToken)
                     val arr = org.json.JSONArray()
@@ -218,11 +249,32 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
     }
 
+    var initialUrl by remember(uid) { mutableStateOf(IG_HOME) }
     LaunchedEffect(uid) {
         loadNumbers()
         try {
+            val user = db.collection("users").document(uid).get(Source.CACHE).awaitCompat()
+            val personal = user.getString("igCreateUrl").orEmpty()
+            if (personal.isNotBlank()) initialUrl = personal
+            else {
+                val global = db.collection("appConfig").document("igCreateUrl").get(Source.CACHE).awaitCompat()
+                initialUrl = global.getString("url")?.takeIf { it.isNotBlank() } ?: IG_HOME
+            }
+        } catch (_: Exception) {
+            try {
+                val user = db.collection("users").document(uid).get().awaitCompat()
+                val personal = user.getString("igCreateUrl").orEmpty()
+                if (personal.isNotBlank()) initialUrl = personal
+                else {
+                    val global = db.collection("appConfig").document("igCreateUrl").get().awaitCompat()
+                    initialUrl = global.getString("url")?.takeIf { it.isNotBlank() } ?: IG_HOME
+                }
+            } catch (_: Exception) { initialUrl = IG_HOME }
+        }
+        try {
             val c=db.collection("appConfig").document("igCreateAnnouncement").get(Source.CACHE).awaitCompat()
-            if(c.getBoolean("enabled")==true) announcement=c.getString("message").orEmpty()
+            announcementEnabled = c.getBoolean("enabled") == true
+            if(announcementEnabled) announcement=c.getString("message").orEmpty()
         } catch (_:Exception) { }
     }
     LaunchedEffect(numberRows,selectedNumber,apiToken) {
@@ -231,7 +283,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             while(isActive) { delay(12000); fetchOtp() }
         }
     }
-    LaunchedEffect(Unit) { if(tabs.isEmpty()) addTab() }
+    LaunchedEffect(initialUrl) { if(tabs.isEmpty()) addTab() }
     DisposableEffect(Unit) { onDispose { tabs.forEach { it.web.stopLoading(); it.web.destroy() } } }
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F5FB))) {
@@ -266,8 +318,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 }
             }
         }
-        if(announcement.isNotBlank()) Text(announcement,color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold,
+        if(announcementEnabled && announcement.isNotBlank()) Text(announcement,color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold,
             modifier=Modifier.fillMaxWidth().background(Color(0xFF583A91)).padding(horizontal=9.dp,vertical=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(profileInfo,color=Color(0xFFDAE9FF),fontSize=9.sp,fontWeight=FontWeight.Bold,
+            modifier=Modifier.fillMaxWidth().background(Color(0xFF123B77)).padding(horizontal=9.dp,vertical=3.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth().background(Color(0xFF102C57)).horizontalScroll(rememberScrollState()).padding(4.dp),verticalAlignment=Alignment.CenterVertically) {
             tabs.forEachIndexed { i,t ->
                 Row(Modifier.padding(end=4.dp).background(if(i==active) Color(0xFF168BC8) else Color(0xFF354E78),RoundedCornerShape(7.dp)),verticalAlignment=Alignment.CenterVertically) {
