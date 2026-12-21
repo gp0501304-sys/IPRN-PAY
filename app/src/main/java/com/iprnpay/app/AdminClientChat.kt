@@ -195,6 +195,9 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
     Column(Modifier.fillMaxWidth().background(Color(0xFFF4F7FC), RoundedCornerShape(16.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("BACK", color = ChatBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
             Column(Modifier.weight(1f)) {
                 Text(peer.name, color = ChatNavy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                 Text("PRIVATE CHAT • MESSAGES SYNC LIVE", color = ChatMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
