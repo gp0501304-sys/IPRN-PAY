@@ -55,18 +55,19 @@ private val auth by lazy { FirebaseAuth.getInstance() }
 // Cache-first screens use Source.CACHE; manual refreshes use Source.SERVER.
 private val db by lazy { FirebaseFirestore.getInstance() }
 
+private var lastPresenceState: Pair<String, Boolean>? = null
+
+private fun updatePresence(online: Boolean) {
+    val uid = auth.currentUser?.uid ?: return
+    val nextState = uid to online
+    if (lastPresenceState == nextState) return
+    lastPresenceState = nextState
+    db.collection("presence").document(uid).set(
+        mapOf("online" to online, "lastSeen" to FieldValue.serverTimestamp())
+    )
+}
+
 class MainActivity : ComponentActivity() {
-    private var lastPresenceState: Boolean? = null
-
-    private fun updatePresence(online: Boolean) {
-        val uid = auth.currentUser?.uid ?: return
-        if (lastPresenceState == online) return
-        lastPresenceState = online
-        db.collection("presence").document(uid).set(
-            mapOf("online" to online, "lastSeen" to FieldValue.serverTimestamp())
-        )
-    }
-
     override fun onStart() {
         super.onStart()
         updatePresence(true)
