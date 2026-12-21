@@ -3,9 +3,27 @@ package com.iprnpay.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color as AndroidColor
 import android.util.Base64
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.webkit.CustomHeader
+import androidx.webkit.Profile
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
@@ -34,8 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.cefrium.CefriumBrowser
-import com.cefrium.CefriumProfile
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
@@ -55,6 +71,72 @@ private const val IG_API_BASE = "https://panel.phonyva.com/api/v1/"
 private data class IgNumber(
     val number: String, val country: String, val countryCode: String, val smsReceived: Boolean
 )
+
+private data class IgWebPreset(
+    val title: String,
+    val userAgent: String,
+    val language: String,
+    val languageLabel: String,
+    val viewportWidthDp: Int,
+    val viewportHeightDp: Int
+)
+
+private fun buildIgWebPresets(context: Context): List<IgWebPreset> {
+    val actualUa = WebSettings.getDefaultUserAgent(context)
+    val devices = listOf(
+        "Samsung Galaxy S26 Ultra" to (412 to 915), "Samsung Galaxy S26+" to (412 to 915),
+        "Samsung Galaxy S26" to (384 to 854), "Samsung Galaxy S25 Ultra" to (412 to 915),
+        "Samsung Galaxy S25+" to (412 to 915), "Samsung Galaxy S25" to (384 to 854),
+        "Samsung Galaxy S24 Ultra" to (412 to 915), "Samsung Galaxy S24+" to (412 to 915),
+        "Samsung Galaxy S24" to (384 to 854), "Samsung Galaxy S23 Ultra" to (412 to 915),
+        "Samsung Galaxy S23+" to (412 to 915), "Samsung Galaxy S23" to (384 to 854),
+        "Samsung Galaxy S22 Ultra" to (384 to 854), "Samsung Galaxy S22+" to (384 to 854),
+        "Samsung Galaxy S22" to (360 to 780), "Samsung Galaxy A56" to (384 to 854),
+        "Samsung Galaxy A55" to (384 to 854), "Samsung Galaxy A54" to (384 to 854),
+        "Samsung Galaxy A36" to (384 to 854), "Samsung Galaxy A35" to (384 to 854),
+        "Samsung Galaxy A26" to (384 to 854), "Samsung Galaxy A25" to (360 to 800),
+        "Samsung Galaxy A16" to (360 to 800), "Samsung Galaxy A15" to (360 to 800),
+        "Google Pixel 10 Pro XL" to (448 to 998), "Google Pixel 10 Pro" to (402 to 894),
+        "Google Pixel 10" to (402 to 894), "Google Pixel 9 Pro XL" to (448 to 998),
+        "Google Pixel 9 Pro" to (402 to 874), "Google Pixel 9" to (402 to 874),
+        "Google Pixel 8 Pro" to (448 to 998), "Google Pixel 8" to (412 to 915),
+        "Google Pixel 7 Pro" to (412 to 892), "Google Pixel 7" to (412 to 915),
+        "OnePlus 13" to (412 to 919), "OnePlus 12" to (412 to 919),
+        "OnePlus 12R" to (412 to 919), "OnePlus 11" to (412 to 919),
+        "OnePlus Nord 4" to (412 to 919), "OnePlus Nord CE4" to (384 to 854),
+        "Xiaomi 15 Ultra" to (393 to 873), "Xiaomi 15" to (393 to 873),
+        "Xiaomi 14 Ultra" to (393 to 873), "Xiaomi 14" to (393 to 873),
+        "Redmi Note 14 Pro+" to (393 to 873), "Redmi Note 14 Pro" to (393 to 873),
+        "Redmi Note 13 Pro+" to (393 to 873), "Redmi Note 13 Pro" to (393 to 873),
+        "POCO F7 Pro" to (393 to 873), "POCO X7 Pro" to (393 to 873),
+        "Motorola Edge 60 Pro" to (412 to 915), "Motorola Edge 50 Pro" to (412 to 915),
+        "Motorola Moto G85" to (393 to 873), "Nothing Phone (3)" to (412 to 915),
+        "Nothing Phone (2a)" to (412 to 915), "Vivo X200 Pro" to (393 to 873),
+        "Vivo V50" to (393 to 873), "OPPO Find X8 Pro" to (412 to 915),
+        "OPPO Reno 13 Pro" to (393 to 873), "Realme GT 7 Pro" to (393 to 873),
+        "Realme 14 Pro+" to (393 to 873)
+    )
+    val devicePresets = devices.map { (name, size) ->
+        val token = name.replace(Regex("[^A-Za-z0-9 ]"), "").trim().replace(Regex("\\s+"), "_")
+        val androidSlot = Regex("Android\\s+[0-9.]+;\\s*").find(actualUa)
+        val ua = if (androidSlot != null) actualUa.replaceRange(androidSlot.range, androidSlot.value + token + "; ") else actualUa
+        IgWebPreset(name, ua, "en-US,en;q=0.9", "English (US)", size.first, size.second)
+    }
+    return devicePresets + listOf(
+        IgWebPreset("Android Phone • Compact", actualUa, "en-US,en;q=0.9", "English (US)", 360, 800),
+        IgWebPreset("Android Phone • Standard", actualUa, "en-US,en;q=0.9", "English (US)", 390, 844),
+        IgWebPreset("Android Phone • Large", actualUa, "en-US,en;q=0.9", "English (US)", 430, 932),
+        IgWebPreset("Android Tablet • 7 inch", actualUa, "en-US,en;q=0.9", "English (US)", 600, 960),
+        IgWebPreset("Android Tablet • 10 inch", actualUa, "en-US,en;q=0.9", "English (US)", 800, 1280),
+        IgWebPreset("Android Tablet • Landscape", actualUa, "en-US,en;q=0.9", "English (US)", 1280, 800),
+        IgWebPreset("Desktop Responsive • 1024", actualUa, "en-US,en;q=0.9", "English (US)", 1024, 800),
+        IgWebPreset("Desktop Responsive • 1366", actualUa, "en-US,en;q=0.9", "English (US)", 1366, 900),
+        IgWebPreset("Desktop Responsive • 1440", actualUa, "en-US,en;q=0.9", "English (US)", 1440, 900),
+        IgWebPreset("Language Test • Hindi", actualUa, "hi-IN,hi;q=0.9,en;q=0.8", "Hindi", 390, 844),
+        IgWebPreset("Language Test • English UK", actualUa, "en-GB,en;q=0.9", "English (UK)", 390, 844),
+        IgWebPreset("Language Test • English US", actualUa, "en-US,en;q=0.9", "English (US)", 390, 844)
+    )
+}
 
 private suspend fun igGet(token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
     val connection = (URL(IG_API_BASE + path).openConnection() as HttpURLConnection).apply {
@@ -143,15 +225,26 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
-    val webViews = remember { mutableStateMapOf<Int, CefriumBrowser>() }
+    val webViews = remember { mutableStateMapOf<Int, WebView>() }
+    val tabContainers = remember { mutableStateMapOf<Int, FrameLayout>() }
     var navigationRevision by remember { mutableIntStateOf(0) }
-    // Every tab receives an independent persistent Chromium profile.
+    val webPresets = remember { buildIgWebPresets(context) }
     val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "iprn_ig_${UUID.randomUUID()}")
     } }
-    val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
-        put(1, "Android Mobile")
+    val tabPresets = remember { mutableStateMapOf<Int, IgWebPreset>().apply {
+        put(1, webPresets.first())
     } }
+    val tabLastUrls = remember { mutableStateMapOf<Int, String>().apply {
+        put(1, IG_CREATE_HOME)
+    } }
+    val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
+        put(1, "Detecting")
+    } }
+    var showProfilePicker by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+    var showZoomPicker by remember { mutableStateOf(false) }
+    var detectReport by remember { mutableStateOf("") }
 
     var token by remember(uid) { mutableStateOf("") }
     var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
@@ -172,6 +265,190 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
         Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
+    fun applyViewport(tab: Int, view: WebView) {
+        val preset = tabPresets[tab] ?: webPresets.first()
+        val density = context.resources.displayMetrics.density
+        val container = tabContainers[tab]
+        val frameWidth = container?.width?.takeIf { it > 0 } ?: (preset.viewportWidthDp * density).toInt()
+        val frameHeight = container?.height?.takeIf { it > 0 } ?: (preset.viewportHeightDp * density).toInt()
+        val width = (preset.viewportWidthDp * density).toInt().coerceAtMost(frameWidth)
+        val height = (preset.viewportHeightDp * density).toInt().coerceAtMost(frameHeight)
+        view.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+    }
+
+    fun createIgWebView(ctx: Context, tab: Int, profileName: String, preset: IgWebPreset, startUrl: String): WebView {
+        check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            "This Android System WebView does not support isolated browser profiles. Update Android System WebView."
+        }
+        val profile = ProfileStore.getInstance().getOrCreateProfile(profileName)
+        val view = WebView(ctx)
+        try {
+            WebViewCompat.setProfile(view, profileName)
+        } catch (error: Throwable) {
+            view.destroy()
+            throw IllegalStateException("Could not attach this tab's isolated browser profile", error)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.CUSTOM_REQUEST_HEADERS)) {
+            runCatching {
+                profile.clearCustomHeader("Accept-Language")
+                profile.addCustomHeader(CustomHeader(
+                    "Accept-Language", preset.language, setOf("https://*/*", "http://*/*")
+                ))
+            }
+        }
+        view.apply {
+            setBackgroundColor(AndroidColor.WHITE)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.userAgentString = preset.userAgent
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            var touchDownAt = 0L
+            setOnTouchListener { touchedView, event ->
+                val browser = touchedView as WebView
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        touchDownAt = event.eventTime
+                        browser.requestFocus()
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val longPress = event.eventTime - touchDownAt >=
+                            android.view.ViewConfiguration.getLongPressTimeout()
+                        if (!longPress) browser.postDelayed({
+                            if (!browser.isAttachedToWindow) return@postDelayed
+                            browser.evaluateJavascript(
+                                "(function(){var e=document.activeElement;return !!e && (e.tagName==='INPUT'||e.tagName==='TEXTAREA'||e.tagName==='SELECT'||e.isContentEditable||e.getAttribute('role')==='textbox');})()"
+                            ) { focused ->
+                                if (focused == "true") {
+                                    browser.requestFocus()
+                                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                                        ?.showSoftInput(browser, InputMethodManager.SHOW_IMPLICIT)
+                                }
+                            }
+                        }, 100)
+                    }
+                    MotionEvent.ACTION_CANCEL -> touchDownAt = 0L
+                }
+                false
+            }
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                private fun allowed(raw: String?): Boolean = runCatching {
+                    val uri = android.net.Uri.parse(raw.orEmpty())
+                    (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank()
+                }.getOrDefault(false)
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (allowed(request.url.toString())) return false
+                    Toast.makeText(ctx, "Only HTTP and HTTPS web addresses are supported", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                    if (allowed(url)) return false
+                    Toast.makeText(ctx, "Only HTTP and HTTPS web addresses are supported", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    if (!allowed(url)) view.stopLoading() else if (!url.isNullOrBlank()) tabLastUrls[tab] = url
+                    navigationRevision++
+                    super.onPageStarted(view, url, favicon)
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (!url.isNullOrBlank() && allowed(url)) tabLastUrls[tab] = url
+                    view.postDelayed({
+                        if (!view.isAttachedToWindow) return@postDelayed
+                        view.evaluateJavascript(
+                            "(function(){try{var e=document.activeElement;if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA'||e.tagName==='SELECT'||e.isContentEditable||e.getAttribute('role')==='textbox'))e.blur();window.scrollTo(0,0);}catch(x){}})()",
+                            null
+                        )
+                        view.clearFocus()
+                        (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                            ?.hideSoftInputFromWindow(view.windowToken, 0)
+                    }, 180)
+                    view.evaluateJavascript("(function(){return navigator.userAgent;})()") { raw ->
+                        val ua = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                        val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
+                            .find(ua)?.groupValues?.getOrNull(1)
+                        tabDetectedDevices[tab] = when {
+                            androidVersion != null -> "Android $androidVersion Mobile"
+                            ua.contains("iPhone", true) -> "iPhone"
+                            ua.contains("iPad", true) -> "iPad"
+                            ua.contains("Android", true) -> "Android Mobile"
+                            else -> "Mobile"
+                        }
+                    }
+                    navigationRevision++
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    val container = view.parent as? FrameLayout
+                    val params = view.layoutParams
+                    val restoreUrl = tabLastUrls[tab]?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                        ?: IG_CREATE_HOME
+                    try {
+                        view.stopLoading()
+                        container?.removeView(view)
+                        view.destroy()
+                    } catch (_: Throwable) { }
+                    if (container != null && tabs.contains(tab)) {
+                        try {
+                            val replacement = createIgWebView(view.context, tab, profileName, preset, restoreUrl)
+                            container.addView(replacement, params ?: FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                            ))
+                            webViews[tab] = replacement
+                            replacement.visibility = if (selectedTab == tab) View.VISIBLE else View.INVISIBLE
+                            applyViewport(tab, replacement)
+                            Toast.makeText(ctx, "IG CREATE browser recovered and restored the previous page", Toast.LENGTH_SHORT).show()
+                        } catch (error: Throwable) {
+                            Toast.makeText(ctx, "IG CREATE browser could not restart: ${error.message ?: "WebView error"}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    navigationRevision++
+                    return true
+                }
+            }
+            loadUrl(startUrl)
+        }
+        return view
+    }
+
+    fun replaceSelectedWebView(newPreset: IgWebPreset) {
+        val tab = selectedTab
+        val old = webViews[tab] ?: return
+        val container = tabContainers[tab] ?: return
+        val profileName = tabProfiles[tab] ?: return
+        val url = tabLastUrls[tab] ?: IG_CREATE_HOME
+        val params = old.layoutParams
+        container.removeView(old)
+        old.stopLoading()
+        old.destroy()
+        tabPresets[tab] = newPreset
+        val replacement = createIgWebView(context, tab, profileName, newPreset, url)
+        container.addView(replacement, params ?: FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        webViews[tab] = replacement
+        applyViewport(tab, replacement)
+        navigationRevision++
     }
 
     fun loadNumbers() {
@@ -238,12 +515,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     DisposableEffect(Unit) {
         onDispose {
             hiddenListener?.remove()
-            webViews.values.toList().forEach(CefriumBrowserRegistry::release)
-            webViews.clear()
-            tabProfiles.values.toSet().forEach { profile ->
-                runCatching { CefriumProfile.delete(profile) }
+            webViews.values.toList().forEach { view ->
+                runCatching { view.stopLoading(); (view.parent as? ViewGroup)?.removeView(view); view.destroy() }
             }
+            webViews.clear()
+            tabContainers.clear()
             tabProfiles.clear()
+            tabPresets.clear()
+            tabLastUrls.clear()
             tabDetectedDevices.clear()
         }
     }
@@ -305,9 +584,13 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     Row(Modifier.padding(start = 11.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("TAB $tab", color = Color.White, fontSize = 12.sp)
                         if (tabs.size > 1) IconButton(onClick = {
-                            webViews.remove(tab)?.let(CefriumBrowserRegistry::release)
-                            val oldProfile = tabProfiles.remove(tab)
-                            if (oldProfile != null) runCatching { CefriumProfile.delete(oldProfile) }
+                            webViews.remove(tab)?.let { view ->
+                                runCatching { view.stopLoading(); (view.parent as? ViewGroup)?.removeView(view); view.destroy() }
+                            }
+                            tabContainers.remove(tab)
+                            tabProfiles.remove(tab)
+                            tabPresets.remove(tab)
+                            tabLastUrls.remove(tab)
                             tabDetectedDevices.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
@@ -320,93 +603,109 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
-                tabDetectedDevices[next] = "Android Mobile"
+                tabPresets[next] = webPresets.first()
+                tabLastUrls[next] = IG_CREATE_HOME
+                tabDetectedDevices[next] = "Detecting"
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
             }
         }
 
-        val activeChromiumBrowser = webViews[selectedTab]
-        // Consume Android Back only while IG CREATE is the selected app section.
-        // Each IG tab navigates its own isolated Chromium profile history.
+        val activeWebView = webViews[selectedTab]
         BackHandler(enabled = isActive) {
-            activeChromiumBrowser?.let { browser -> if (!browser.isClosed() && browser.canGoBack()) browser.goBack() }
+            activeWebView?.let { if (it.canGoBack()) it.goBack() }
             navigationRevision++
         }
-        // Compact navigation controls are intentionally placed above the webpage only.
         Row(
             Modifier.fillMaxWidth().background(Color(0xFF0B2448)).padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            IconButton(
-                onClick = { activeChromiumBrowser?.let { if (!it.isClosed() && it.canGoBack()) it.goBack() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeChromiumBrowser?.let { !it.isClosed() && it.canGoBack() } == true,
-                modifier = Modifier.size(28.dp)
-            ) { Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp)) }
-            IconButton(
-                onClick = { activeChromiumBrowser?.let { if (!it.isClosed() && it.canGoForward()) it.goForward() }; navigationRevision++ },
-                enabled = navigationRevision >= 0 && activeChromiumBrowser?.let { !it.isClosed() && it.canGoForward() } == true,
-                modifier = Modifier.size(28.dp)
-            ) { Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp)) }
-            IconButton(
-                onClick = { activeChromiumBrowser?.takeIf { !it.isClosed() }?.reload() },
-                enabled = activeChromiumBrowser?.isClosed() == false,
-                modifier = Modifier.size(28.dp)
-            ) { Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp)) }
+            IconButton(onClick = { activeWebView?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeWebView?.canGoBack() == true, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            IconButton(onClick = { activeWebView?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
+                enabled = navigationRevision >= 0 && activeWebView?.canGoForward() == true, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            IconButton(onClick = { activeWebView?.reload() }, enabled = activeWebView != null, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
             Spacer(Modifier.weight(1f))
-            Text(
-                "PROFILE: " + (tabProfiles[selectedTab]?.removePrefix("iprn_ig_")?.takeLast(8)?.uppercase() ?: "--"),
-                color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                "DEVICE: " + (tabDetectedDevices[selectedTab] ?: "Detecting"),
-                color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            Text("PROFILE: " + (tabPresets[selectedTab]?.title ?: "--"), color = Color(0xFFFFD36A),
+                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.width(5.dp))
+            Text("DEVICE: " + (tabDetectedDevices[selectedTab] ?: "Detecting"), color = Color.White,
+                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF102D58)).padding(horizontal = 5.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = { showProfilePicker = true }, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp) }
+            TextButton(onClick = { showZoomPicker = true }, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("ZOOM", color = Color.White, fontSize = 9.sp) }
+            TextButton(onClick = {
+                val preset = tabPresets[selectedTab] ?: webPresets.first()
+                replaceSelectedWebView(preset.copy(
+                    viewportWidthDp = preset.viewportHeightDp,
+                    viewportHeightDp = preset.viewportWidthDp
+                ))
+            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                Text("ROTATE", color = Color.White, fontSize = 9.sp)
+            }
+            TextButton(onClick = { showResetConfirm = true }, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("RESET DATA", color = Color(0xFFFF9A9A), fontSize = 9.sp) }
+            TextButton(onClick = {
+                activeWebView?.evaluateJavascript(
+                    "(function(){var n=navigator,s=screen;return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0});})()"
+                ) { raw ->
+                    detectReport = runCatching {
+                        val json = org.json.JSONTokener(raw).nextValue() as? String ?: raw
+                        val obj = JSONObject(json)
+                        listOf("User agent: " + obj.optString("userAgent"), "Platform: " + obj.optString("platform"),
+                            "Language: " + obj.optString("language"), "Screen: " + obj.optInt("screenWidth") + " × " + obj.optInt("screenHeight"),
+                            "Viewport: " + obj.optInt("viewportWidth") + " × " + obj.optInt("viewportHeight"),
+                            "Pixel ratio: " + obj.optDouble("devicePixelRatio"), "Touch points: " + obj.optInt("maxTouchPoints"))
+                            .joinToString("\n")
+                    }.getOrElse { "Could not read browser profile: $raw" }
+                }
+            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                Text("DETECT", color = Color(0xFF8FE0C2), fontSize = 9.sp)
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             tabs.forEach { tab ->
                 key(tab) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-                        val activity = requireNotNull(ctx.findActivity()) { "Chromium needs an Activity context." }
-                        val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
-                        CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName)).apply {
-                            setJavaScriptEnabled(true)
-                            setPinchToZoomEnabled(true)
-                            setZoomLevel(0.0)
-                            setOnLoadingStateChangedListener { loading, _, _ ->
-                                if (!loading && !isClosed()) {
-                                    evaluateJavaScript("(function(){return navigator.userAgent;})()") { raw ->
-                                        val userAgent = runCatching {
-                                            org.json.JSONTokener(raw).nextValue() as? String
-                                        }.getOrNull().orEmpty()
-                                        val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
-                                            .find(userAgent)?.groupValues?.getOrNull(1)
-                                        tabDetectedDevices[tab] = when {
-                                            androidVersion != null -> "Android $androidVersion Mobile"
-                                            userAgent.contains("Android", true) -> "Android Mobile"
-                                            userAgent.contains("iPhone", true) -> "iPhone"
-                                            userAgent.contains("iPad", true) -> "iPad"
-                                            else -> "Mobile"
-                                        }
-                                    }
-                                    navigationRevision++
-                                }
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                setBackgroundColor(AndroidColor.WHITE)
+                                val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
+                                val preset = tabPresets[tab] ?: webPresets.first().also { tabPresets[tab] = it }
+                                tabContainers[tab] = this
+                                val initialUrl = tabLastUrls[tab] ?: IG_CREATE_HOME
+                                val browser = createIgWebView(ctx, tab, profileName, preset, initialUrl)
+                                addView(browser, FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
+                                ))
+                                webViews[tab] = browser
                             }
-                            webViews[tab] = this
-                            CefriumBrowserRegistry.register(this)
-                            loadUrl(IG_CREATE_HOME)
-                            getSurfaceContainer()
+                        },
+                        update = { container ->
+                            val visible = selectedTab == tab
+                            container.visibility = if (visible) View.VISIBLE else View.GONE
+                            tabContainers[tab] = container
+                            webViews[tab]?.let { browser ->
+                                browser.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+                                if (visible) applyViewport(tab, browser)
+                            }
                         }
-                    }, update = { view ->
-                        val visible = selectedTab == tab
-                        view.visibility = if (visible) View.VISIBLE else View.GONE
-                        webViews[tab]?.let { CefriumBrowserRegistry.setVisible(it, visible) }
-                    })
+                    )
                 }
             }
                 // Floating launcher over the bottom-right of the webpage.
@@ -517,5 +816,92 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             }
             if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
         }
+
+    if (showProfilePicker) {
+        AlertDialog(
+            onDismissRequest = { showProfilePicker = false },
+            title = { Text("SELECT DEVICE / LANGUAGE PROFILE") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    webPresets.forEach { preset ->
+                        TextButton(onClick = {
+                            showProfilePicker = false
+                            replaceSelectedWebView(preset)
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(preset.title, color = Color(0xFF17365E), fontWeight = FontWeight.Bold)
+                                Text("${preset.languageLabel} • ${preset.viewportWidthDp} × ${preset.viewportHeightDp}",
+                                    color = Color(0xFF60738D), fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProfilePicker = false }) { Text("CLOSE") } }
+        )
+    }
+    if (showZoomPicker) {
+        val levels = listOf(75, 90, 100, 110, 125, 150, 175)
+        AlertDialog(
+            onDismissRequest = { showZoomPicker = false },
+            title = { Text("PAGE TEXT ZOOM") },
+            text = {
+                Column {
+                    levels.forEach { level ->
+                        TextButton(onClick = {
+                            webViews[selectedTab]?.settings?.textZoom = level
+                            showZoomPicker = false
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${level}%", color = if (webViews[selectedTab]?.settings?.textZoom == level) Color(0xFF087F8C) else Color(0xFF17365E))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showZoomPicker = false }) { Text("CLOSE") } }
+        )
+    }
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("RESET SELECTED TAB DATA?") },
+            text = { Text("Clear only this tab's cookies, site storage, cache, form data and history, then reload the IG CREATE page?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResetConfirm = false
+                    val tab = selectedTab
+                    val browser = webViews[tab]
+                    val profileName = tabProfiles[tab]
+                    try {
+                        val profile = profileName?.let { ProfileStore.getInstance().getProfile(it) }
+                            ?: throw IllegalStateException("This tab's isolated profile is unavailable")
+                        profile.cookieManager.removeAllCookies(null)
+                        profile.cookieManager.flush()
+                        profile.webStorage.deleteAllData()
+                        browser?.apply {
+                            stopLoading()
+                            clearCache(true)
+                            clearHistory()
+                            clearFormData()
+                            evaluateJavascript("try{localStorage.clear();sessionStorage.clear();}catch(e){}", null)
+                            loadUrl(IG_CREATE_HOME)
+                        }
+                        tabLastUrls[tab] = IG_CREATE_HOME
+                        Toast.makeText(context, "Only this tab's browser data was reset", Toast.LENGTH_SHORT).show()
+                    } catch (error: Exception) {
+                        Toast.makeText(context, "Could not reset this tab: ${error.message ?: "profile unavailable"}", Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("RESET", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("CANCEL") } }
+        )
+    }
+    if (detectReport.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { detectReport = "" },
+            title = { Text("BROWSER DETECTION REPORT") },
+            text = { Text(detectReport, fontSize = 11.sp) },
+            confirmButton = { TextButton(onClick = { detectReport = "" }) { Text("CLOSE") } }
+        )
+    }
     }
 }
