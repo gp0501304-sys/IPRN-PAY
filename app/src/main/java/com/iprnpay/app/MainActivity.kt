@@ -581,7 +581,34 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
-                    if (selectedTab == 0) WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = false)
+                    if (selectedTab == 0 && isAdmin && showPaymentsManagement) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showPaymentsManagement = false }) {
+                                Icon(Icons.Default.ArrowBack, contentDescription = "Back to ME", tint = Blue)
+                            }
+                            Column {
+                                Text("PAYMENTS", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Review and update client withdrawal requests", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                        WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = true)
+                    } else if (selectedTab == 0 && isAdmin) {
+                        Row(Modifier.fillMaxWidth().clickable { showPaymentsManagement = true }
+                            .background(Brush.linearGradient(listOf(Color(0xFF102C59), Color(0xFF246FC0))), RoundedCornerShape(16.dp))
+                            .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Payments, null, tint = Gold, modifier = Modifier.size(25.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("PAYMENTS", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Withdrawal requests, approvals and paid status", color = Color(0xFFD9E6FF), fontSize = 10.sp)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = Color.White)
+                        }
+                    } else if (selectedTab == 0 && !isAdmin) {
+                        WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = false)
+                    }
                     if (selectedTab == 0) AdminClientChatSection(uid = currentUid, isAdmin = isAdmin)
                 }
             }
@@ -601,19 +628,6 @@ private fun DashboardScreen(
                                 }
                                 AdminUpdateSection(currentUid = currentUid, currentUpdate = appUpdateInfo)
                             }
-                        } else if (showPaymentsManagement) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { showPaymentsManagement = false }) {
-                                        Icon(Icons.Default.ArrowBack, contentDescription = "Back to admin tools", tint = Blue)
-                                    }
-                                    Column {
-                                        Text("PAYMENTS", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                        Text("Review and update client withdrawal requests", color = Muted, fontSize = 10.sp)
-                                    }
-                                }
-                                WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = true)
-                            }
                         } else {
                             Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                                 Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -627,20 +641,6 @@ private fun DashboardScreen(
                                         Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
                                     }
                                     Icon(Icons.Default.ChevronRight, null, tint = Blue)
-                                }
-                                Spacer(Modifier.height(12.dp))
-                                Row(Modifier.fillMaxWidth().clickable { showPaymentsManagement = true }
-                                    .background(Brush.linearGradient(listOf(Color(0xFF102C59), Color(0xFF246FC0))), RoundedCornerShape(16.dp))
-                                    .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(44.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Payments, null, tint = Gold, modifier = Modifier.size(25.dp))
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text("PAYMENTS", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                        Text("Withdrawal requests, approvals and paid status", color = Color(0xFFD9E6FF), fontSize = 10.sp)
-                                    }
-                                    Icon(Icons.Default.ChevronRight, null, tint = Color.White)
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 Row(Modifier.fillMaxWidth().clickable { showAppUpdateManagement = true }
