@@ -62,17 +62,22 @@ private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
     view.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
+        databaseEnabled = true
         loadsImagesAutomatically = true
+        blockNetworkImage = false
         useWideViewPort = true
-        loadWithOverviewMode = desktopMode
+        // Keep the desktop CSS viewport instead of shrinking the whole page to the phone width.
+        loadWithOverviewMode = false
         layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
         textZoom = 100
+        defaultTextEncodingName = "UTF-8"
         userAgentString = if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT
+        mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
-    // Keep the same WebView cookie store/session when switching desktop and mobile modes.
+    // Preserve the existing shared Panel login/session cookies.
     android.webkit.CookieManager.getInstance().apply {
         setAcceptCookie(true)
         setAcceptThirdPartyCookies(view, true)
@@ -687,8 +692,9 @@ private fun PanelScreen(
                                                 document.head.appendChild(meta);
                                             }
                                             meta.setAttribute('content', 'width=1280, initial-scale=1.0');
-                                            document.documentElement.style.minWidth = '1280px';
-                                            if (document.body) document.body.style.minWidth = '1280px';
+                                            // Do not force min-width on html/body: that breaks fixed and responsive layouts.
+                                            document.documentElement.style.minWidth = '';
+                                            if (document.body) document.body.style.minWidth = '';
                                         })();
                                     """.trimIndent()
                                     view.evaluateJavascript(desktopViewportScript, null)
