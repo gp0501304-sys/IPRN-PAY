@@ -150,7 +150,6 @@ private fun IprnPayApp() {
     var warningListener by remember { mutableStateOf<ListenerRegistration?>(null) }
     var appUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateCheckComplete by remember { mutableStateOf(false) }
-    var optionalUpdateDeferredVersion by remember { mutableLongStateOf(-1L) }
 
     DisposableEffect(currentUid) {
         if (currentUid.isBlank()) {
@@ -361,40 +360,6 @@ private fun IprnPayApp() {
                 delay(remaining)
                 warningText = null
             }
-        }
-        val optionalUpdate = appUpdateInfo?.takeIf { currentUid.isNotBlank() && !isAdmin && it.enabled && !it.mandatory && it.versionCode > BuildConfig.VERSION_CODE }
-        val optionalReminderKey = "optional_update_later_${optionalUpdate?.versionCode ?: 0L}"
-        val optionalUpdateDue = optionalUpdate != null && System.currentTimeMillis() >= appPrefs.getLong(optionalReminderKey, 0L)
-        if (optionalUpdate != null && optionalUpdateDue && screen == Screen.DASHBOARD && optionalUpdateDeferredVersion != optionalUpdate.versionCode) {
-            AlertDialog(
-                onDismissRequest = {
-                    appPrefs.edit().putLong(optionalReminderKey, System.currentTimeMillis() + 24L * 60L * 60L * 1000L).apply()
-                    optionalUpdateDeferredVersion = optionalUpdate.versionCode
-                },
-                title = { Text("IPRN PAY update available") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Version ${optionalUpdate.versionName} is ready to install. You can update now or continue using the current version.")
-                        if (optionalUpdate.releaseNotes.isNotBlank()) Text(optionalUpdate.releaseNotes, color = Color.Gray, fontSize = 12.sp)
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val url = optionalUpdate.apkUrl
-                        if (url.startsWith("https://")) {
-                            runCatching { appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }
-                        appPrefs.edit().putLong(optionalReminderKey, System.currentTimeMillis() + 24L * 60L * 60L * 1000L).apply()
-                        optionalUpdateDeferredVersion = optionalUpdate.versionCode
-                    }) { Text("UPDATE NOW") }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        appPrefs.edit().putLong(optionalReminderKey, System.currentTimeMillis() + 24L * 60L * 60L * 1000L).apply()
-                        optionalUpdateDeferredVersion = optionalUpdate.versionCode
-                    }) { Text("LATER") }
-                }
-            )
         }
         if (warningText != null && screen == Screen.DASHBOARD) {
             AlertDialog(onDismissRequest = { }, title = { Text(warningText!!.first) },
