@@ -125,8 +125,8 @@ internal fun MyNumbersSection(uid: String) {
     } catch (_: Exception) { emptyList() }
 
     fun numberDoc(number: String) = db.collection("users").document(uid)
-        .collection("myNumbersData").document(Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(number.toByteArray(Charsets.UTF_8)))
+        .collection("myNumbersData").document(android.util.Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP))
 
     fun refreshNumbers() {
         if (token.isBlank()) { message = "Your Phonyva API token is not connected. Add it from MY BALANCE > ADD API."; return }
