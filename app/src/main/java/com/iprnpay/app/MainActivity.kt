@@ -365,7 +365,7 @@ private fun IprnPayApp() {
         val optionalUpdate = appUpdateInfo?.takeIf { currentUid.isNotBlank() && !isAdmin && it.enabled && !it.mandatory && it.versionCode > BuildConfig.VERSION_CODE }
         val optionalReminderKey = "optional_update_later_${optionalUpdate?.versionCode ?: 0L}"
         val optionalUpdateDue = optionalUpdate != null && System.currentTimeMillis() >= appPrefs.getLong(optionalReminderKey, 0L)
-        if (optionalUpdateDue && screen == Screen.DASHBOARD && optionalUpdateDeferredVersion != optionalUpdate!!.versionCode) {
+        if (optionalUpdate != null && optionalUpdateDue && screen == Screen.DASHBOARD && optionalUpdateDeferredVersion != optionalUpdate.versionCode) {
             AlertDialog(
                 onDismissRequest = {
                     appPrefs.edit().putLong(optionalReminderKey, System.currentTimeMillis() + 24L * 60L * 60L * 1000L).apply()
