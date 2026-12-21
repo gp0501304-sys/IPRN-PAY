@@ -154,7 +154,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
 
         if (!multiProfileSupported) {
-            Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text(
                     "Separate browser profiles are not supported by the Android System WebView installed on this device. Update Android System WebView or Chrome to use isolated tabs.",
                     color = Color(0xFF071A3D), fontSize = 14.sp
@@ -207,6 +207,7 @@ private fun IgCreateBottomPanel(uid: String) {
     var tokenReady by remember(uid) { mutableStateOf(false) }
     var numbers by remember(uid) { mutableStateOf<List<IgCreateNumber>>(emptyList()) }
     var hidden by remember(uid) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var hiddenLoaded by remember(uid) { mutableStateOf(false) }
     var selectedNumber by remember(uid) { mutableStateOf("") }
     var countryFilter by remember(uid) { mutableStateOf("ALL") }
     var activePane by remember { mutableStateOf("NUMBERS") }
@@ -317,14 +318,15 @@ private fun IgCreateBottomPanel(uid: String) {
             }
         listener = settingsRef.addSnapshotListener { snapshot, error ->
             if (error != null) { notice = error.localizedMessage ?: "Hidden-number sync unavailable."; return@addSnapshotListener }
-            if (snapshot != null) hidden = snapshot.documents.associate { doc ->
-                doc.id to (doc.getBoolean("hidden") == true)
+            if (snapshot != null) {
+                hidden = snapshot.documents.associate { doc -> doc.id to (doc.getBoolean("hidden") == true) }
+                hiddenLoaded = true
             }
         }
     }
     DisposableEffect(uid) { onDispose { listener?.remove(); listener = null } }
 
-    val visibleNumbers = numbers.filter { hidden[igNumberDocId(it.number)] != true &&
+    val visibleNumbers = if (!hiddenLoaded) emptyList() else numbers.filter { hidden[igNumberDocId(it.number)] != true &&
         (countryFilter == "ALL" || igCountryCode(it.country) == countryFilter) }
     val countryCodes = numbers.map { igCountryCode(it.country) }.distinct().sorted()
     LaunchedEffect(visibleNumbers.map { it.number }) {
@@ -387,7 +389,7 @@ private fun IgCreateBottomPanel(uid: String) {
                             val id = igNumberDocId(item.number)
                             hidden = hidden + (id to true)
                             settingsRef.document(id).set(mapOf("hidden" to true, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
-                                .addOnFailureListener { hidden = hidden - id; notice = it.localizedMessage ?: "Hide failed." }
+                                .addOnFailureListener { hidden = hidden + (id to false); notice = it.localizedMessage ?: "Hide failed." }
                         }, modifier = Modifier.size(27.dp)) {
                             Icon(Icons.Default.VisibilityOff, "Hide number", tint = Color(0xFFB3261E), modifier = Modifier.size(15.dp))
                         }
@@ -395,7 +397,7 @@ private fun IgCreateBottomPanel(uid: String) {
                 }
                 if (visibleNumbers.isEmpty()) item {
                     Text(if (numbers.isEmpty()) {
-                        if (loadingNumbers) "Loading allotted numbers…" else if (!tokenReady) "Loading saved API…" else "No allotted numbers."
+                        if (!hiddenLoaded) "Checking hidden-number status…" else if (loadingNumbers) "Loading allotted numbers…" else if (!tokenReady) "Loading saved API…" else "No allotted numbers."
                     } else "No normal numbers match this country.", Modifier.padding(8.dp), color = Color(0xFF71809A), fontSize = 10.sp)
                 }
             }
