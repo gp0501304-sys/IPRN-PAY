@@ -2,7 +2,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
-    id("com.cefrium") version "0.23.0"
 }
 
 val releaseKeystorePath = System.getenv("IPRN_KEYSTORE_FILE")
@@ -72,8 +71,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
-    implementation("com.cefrium:cefrium-sdk:0.23.0")
 
     // Firebase BoM 35.0.0 includes the October 2026 protobuf/gRPC dependency alignment.
     // Keep Auth and Firestore on the BoM so Firebase's runtime dependencies stay consistent.
