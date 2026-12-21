@@ -129,7 +129,7 @@ private fun IprnPayApp() {
                     } else {
                         busy = true
                         notice = ""
-                        auth.signInWithEmailAndPassword(email.trim(), password)
+                        auth.signInWithEmailAndPassword(email.trim().lowercase(), password)
                             .addOnCompleteListener { task ->
                                 if (!task.isSuccessful) {
                                     busy = false
@@ -180,7 +180,7 @@ private fun IprnPayApp() {
                     if (email.isBlank()) notice = "Enter your email address first, then tap Forgot password."
                     else {
                         busy = true
-                        auth.sendPasswordResetEmail(email.trim()).addOnCompleteListener { task ->
+                        auth.sendPasswordResetEmail(email.trim().lowercase()).addOnCompleteListener { task ->
                             busy = false
                             notice = if (task.isSuccessful) "Password reset email sent. Check your inbox." else (task.exception?.localizedMessage ?: "Could not send reset email.")
                         }
@@ -365,14 +365,14 @@ private fun DashboardScreen(
     val icons = listOf(Icons.Default.Person, Icons.Default.Dashboard, Icons.Default.CameraAlt, Icons.Default.PhoneAndroid, Icons.Default.Markunread, Icons.Default.AdminPanelSettings)
     val current = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
     Scaffold(containerColor = Pale, topBar = {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).statusBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Image(painter = painterResource(R.drawable.iprn_pay_icon), contentDescription = "IPRN PAY logo", modifier = Modifier.size(42.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("IPRN PAY", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = .7.sp)
                 Text(if (isAdmin) "ADMINISTRATOR WORKSPACE" else "CLIENT WORKSPACE", color = Color(0xFFD8E5FA), fontSize = 8.sp, letterSpacing = 1.sp)
             }
-            Surface(color = Color(0x22FFFFFF), shape = RoundedCornerShape(50)) { Text(if (isAdmin) "ADMIN" else "USER", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) }
+            Column(horizontalAlignment = Alignment.End) { Text(accountName.ifBlank { if (isAdmin) "Administrator" else "User" }, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text(if (isAdmin) "ADMIN" else "USER", color = Gold, fontSize = 8.sp, fontWeight = FontWeight.Bold); TextButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Icon(Icons.Default.Logout, null, tint = Color.White, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(3.dp)); Text("LOGOUT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) } }
         }
     }, bottomBar = {
         Row(Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(top = 5.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -469,7 +469,7 @@ private fun UsersScreen(onBack: () -> Unit) {
         }
         onDispose { regs.forEach { it.remove() } }
     }
-    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().background(Pale).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Back",tint=Blue)}
             Column(Modifier.weight(1f)){Text("USERS",color=Navy,fontSize=22.sp,fontWeight=FontWeight.ExtraBold);Text("Manage accounts and access",color=Muted,fontSize=11.sp)}
@@ -489,7 +489,7 @@ private fun UsersScreen(onBack: () -> Unit) {
         }
         SectionHeading("REGISTERED USERS",users.size.toString()+" TOTAL")
         users.forEach { u ->
-            Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(Color.White,RoundedCornerShape(16.dp)).border(1.dp,Color(0xFFE1E8F2),RoundedCornerShape(16.dp)).padding(13.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(listOf(Color(0xFFEAF3FF),Color(0xFFFFF1E5),Color(0xFFEAF8F0),Color(0xFFF3ECFF))[users.indexOf(u)%4],RoundedCornerShape(16.dp)).border(1.dp,Color(0xFFD7E2F2),RoundedCornerShape(16.dp)).padding(13.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)){Text(u.name,color=Navy,fontWeight=FontWeight.Bold);Text(u.email,color=Muted,fontSize=10.sp)}
                     Text(if(u.uid in online) "● ONLINE" else "○ OFFLINE",color=if(u.uid in online) Color(0xFF16834A) else Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
