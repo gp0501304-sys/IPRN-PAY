@@ -245,6 +245,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val tabPrivacy = remember { mutableStateMapOf<Int, IgPrivacySettings>().apply { put(1, IgPrivacySettings()) } }
     var showProfilePicker by remember { mutableStateOf(false) }
     var showPrivacyPanel by remember { mutableStateOf(false) }
+    var showToolsMenu by remember { mutableStateOf(false) }
     var detectReport by remember { mutableStateOf("") }
 
     var token by remember(uid) { mutableStateOf("") }
@@ -672,45 +673,48 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text("PROFILE: " + (tabPresets[selectedTab]?.title ?: "--"), color = Color(0xFFFFD36A),
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Spacer(Modifier.width(5.dp))
-            Text("DEVICE: " + (tabDetectedDevices[selectedTab] ?: "Detecting"), color = Color.White,
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xFF102D58)).padding(horizontal = 5.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = { showProfilePicker = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp) }
-            TextButton(onClick = { showPrivacyPanel = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                Text("PRIVACY", color = Color(0xFFFFD36A), fontSize = 9.sp)
-            }
-            TextButton(onClick = {
-                activeWebView?.evaluateJavascript(
-                    "(function(){var n=navigator,s=screen,v=document.querySelector('meta[name=viewport]');return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0,cookieEnabled:n.cookieEnabled,localStorage:(function(){try{return !!window.localStorage}catch(e){return false}})(),indexedDB:!!window.indexedDB,serviceWorker:!!n.serviceWorker,fetch:typeof window.fetch==='function',secureContext:window.isSecureContext,viewportMeta:v?v.content:'missing'});})()"
-                ) { raw ->
-                    detectReport = runCatching {
-                        val json = org.json.JSONTokener(raw).nextValue() as? String ?: raw
-                        val obj = JSONObject(json)
-                        val preset = tabPresets[selectedTab] ?: webPresets.first()
-                        listOf("Selected profile: " + preset.title, "Expected language: " + preset.languageLabel,
-                            "Browser language: " + obj.optString("language"), "User-Agent: " + obj.optString("userAgent"),
-                            "Platform: " + obj.optString("platform"),
-                            "Screen: " + obj.optInt("screenWidth") + " × " + obj.optInt("screenHeight"),
-                            "Viewport: " + obj.optInt("viewportWidth") + " × " + obj.optInt("viewportHeight"),
-                            "Pixel ratio: " + obj.optDouble("devicePixelRatio"), "Touch points: " + obj.optInt("maxTouchPoints"),
-                            "Cookies enabled: " + obj.optBoolean("cookieEnabled"), "Local storage: " + obj.optBoolean("localStorage"),
-                            "IndexedDB: " + obj.optBoolean("indexedDB"), "Service worker: " + obj.optBoolean("serviceWorker"),
-                            "Fetch API: " + obj.optBoolean("fetch"), "Secure context: " + obj.optBoolean("secureContext"),
-                            "Viewport meta: " + obj.optString("viewportMeta"),
-                            "Note: compatibility diagnostics only; values are not altered to evade site checks.").joinToString("\n")
-                    }.getOrElse { "Could not run compatibility test: $raw" }
+            Box {
+                TextButton(onClick = { showToolsMenu = true },
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
+                    Text("PROFILE • PRIVACY • COMPAT", color = Color(0xFFFFD36A),
+                        fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
-            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                Text("COMPAT", color = Color(0xFF8FE0C2), fontSize = 9.sp)
+                DropdownMenu(expanded = showToolsMenu, onDismissRequest = { showToolsMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("PROFILE") },
+                        onClick = { showToolsMenu = false; showProfilePicker = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("PRIVACY") },
+                        onClick = { showToolsMenu = false; showPrivacyPanel = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("COMPAT") },
+                        onClick = {
+                            showToolsMenu = false
+                            activeWebView?.evaluateJavascript(
+                                "(function(){var n=navigator,s=screen,v=document.querySelector('meta[name=viewport]');return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0,cookieEnabled:n.cookieEnabled,localStorage:(function(){try{return !!window.localStorage}catch(e){return false}})(),indexedDB:!!window.indexedDB,serviceWorker:!!n.serviceWorker,fetch:typeof window.fetch==='function',secureContext:window.isSecureContext,viewportMeta:v?v.content:'missing'});})()"
+                            ) { raw ->
+                                detectReport = runCatching {
+                                    val json = org.json.JSONTokener(raw).nextValue() as? String ?: raw
+                                    val obj = JSONObject(json)
+                                    val preset = tabPresets[selectedTab] ?: webPresets.first()
+                                    listOf("Selected profile: " + preset.title, "Expected language: " + preset.languageLabel,
+                                        "Browser language: " + obj.optString("language"), "User-Agent: " + obj.optString("userAgent"),
+                                        "Platform: " + obj.optString("platform"),
+                                        "Screen: " + obj.optInt("screenWidth") + " × " + obj.optInt("screenHeight"),
+                                        "Viewport: " + obj.optInt("viewportWidth") + " × " + obj.optInt("viewportHeight"),
+                                        "Pixel ratio: " + obj.optDouble("devicePixelRatio"), "Touch points: " + obj.optInt("maxTouchPoints"),
+                                        "Cookies enabled: " + obj.optBoolean("cookieEnabled"), "Local storage: " + obj.optBoolean("localStorage"),
+                                        "IndexedDB: " + obj.optBoolean("indexedDB"), "Service worker: " + obj.optBoolean("serviceWorker"),
+                                        "Fetch API: " + obj.optBoolean("fetch"), "Secure context: " + obj.optBoolean("secureContext"),
+                                        "Viewport meta: " + obj.optString("viewportMeta"),
+                                        "Note: compatibility diagnostics only; values are not altered to evade site checks.").joinToString("\\n")
+                                }.getOrElse { "Could not run compatibility test: $raw" }
+                            }
+                        }
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
