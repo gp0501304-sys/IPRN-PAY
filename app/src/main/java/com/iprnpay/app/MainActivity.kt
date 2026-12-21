@@ -139,6 +139,7 @@ private enum class Screen { LOGIN, REQUEST, DASHBOARD, USERS }
 private data class PanelSite(val id: String, val name: String, val url: String, val locked: Boolean, val isDefault: Boolean)
 private data class PanelUser(val uid: String, val name: String, val email: String)
 private data class AccountRequest(val id: String, val name: String, val mobile: String, val email: String, val message: String, val status: String)
+private data class WithdrawalRecord(val id: String, val userId: String, val userName: String, val amount: Double, val currency: String, val paymentAddress: String, val status: String, val createdAt: com.google.firebase.Timestamp?)
 
 @Composable
 private fun IprnPayApp() {
@@ -531,6 +532,7 @@ private fun DashboardScreen(
     appUpdateInfo: AppUpdateInfo?
 ) {
     var showAppUpdateManagement by rememberSaveable { mutableStateOf(false) }
+    var showPaymentsManagement by rememberSaveable { mutableStateOf(false) }
     val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
     val tabs = if (isAdmin) adminTabs else clientTabs
@@ -579,6 +581,7 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                    if (selectedTab == 0) WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = false)
                     if (selectedTab == 0) AdminClientChatSection(uid = currentUid, isAdmin = isAdmin)
                 }
             }
@@ -598,6 +601,19 @@ private fun DashboardScreen(
                                 }
                                 AdminUpdateSection(currentUid = currentUid, currentUpdate = appUpdateInfo)
                             }
+                        } else if (showPaymentsManagement) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { showPaymentsManagement = false }) {
+                                        Icon(Icons.Default.ArrowBack, contentDescription = "Back to admin tools", tint = Blue)
+                                    }
+                                    Column {
+                                        Text("PAYMENTS", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Review and update client withdrawal requests", color = Muted, fontSize = 10.sp)
+                                    }
+                                }
+                                WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = true)
+                            }
                         } else {
                             Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
                                 Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -611,6 +627,20 @@ private fun DashboardScreen(
                                         Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
                                     }
                                     Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Row(Modifier.fillMaxWidth().clickable { showPaymentsManagement = true }
+                                    .background(Brush.linearGradient(listOf(Color(0xFF102C59), Color(0xFF246FC0))), RoundedCornerShape(16.dp))
+                                    .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Payments, null, tint = Gold, modifier = Modifier.size(25.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("PAYMENTS", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Withdrawal requests, approvals and paid status", color = Color(0xFFD9E6FF), fontSize = 10.sp)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Color.White)
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 Row(Modifier.fillMaxWidth().clickable { showAppUpdateManagement = true }
@@ -1559,3 +1589,238 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         dismissButton = { TextButton(onClick = { showAddApi = false }, enabled = !busy) { Text("CANCEL") } }
     )
 }
+
+
+@Composable
+private fun WithdrawalSection(uid: String, userName: String, isAdmin: Boolean) {
+    var amount by remember(uid) { mutableStateOf("") }
+    var paymentAddress by remember(uid) { mutableStateOf("") }
+    var notice by remember(uid) { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+    var requests by remember(uid, isAdmin) { mutableStateOf<List<WithdrawalRecord>>(emptyList()) }
+    var notifications by remember(uid) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    DisposableEffect(uid, isAdmin) {
+        val requestsQuery = if (isAdmin) {
+            db.collection("withdrawalRequests").limit(100)
+        } else {
+            db.collection("withdrawalRequests").whereEqualTo("userId", uid).limit(50)
+        }
+        val requestListener = requestsQuery.addSnapshotListener { snapshot, error ->
+            if (error == null) {
+                requests = snapshot?.documents.orEmpty().map { doc ->
+                    WithdrawalRecord(
+                        id = doc.id,
+                        userId = doc.getString("userId").orEmpty(),
+                        userName = doc.getString("userName") ?: "IPRN PAY USER",
+                        amount = doc.getDouble("amount") ?: doc.getLong("amount")?.toDouble() ?: 0.0,
+                        currency = doc.getString("currency") ?: "INR",
+                        paymentAddress = doc.getString("paymentAddress").orEmpty(),
+                        status = doc.getString("status") ?: "pending",
+                        createdAt = doc.getTimestamp("createdAt")
+                    )
+                }.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            } else {
+                notice = error.localizedMessage ?: "Could not load withdrawal requests."
+            }
+        }
+        val notificationListener = if (!isAdmin) {
+            db.collection("userNotifications").document(uid).collection("items")
+                .limit(10).addSnapshotListener { snapshot, error ->
+                    if (error == null) {
+                        notifications = snapshot?.documents.orEmpty().map {
+                            (it.getString("title") ?: "IPRN PAY") to it.getString("message").orEmpty()
+                        }.filter { it.second.isNotBlank() }
+                    }
+                }
+        } else null
+        onDispose {
+            requestListener.remove()
+            notificationListener?.remove()
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp))
+            .border(1.dp, Color(0xFFDCE6F4), RoundedCornerShape(22.dp)).padding(15.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(43.dp).background(Brush.linearGradient(listOf(Color(0xFF12315F), Color(0xFF2878C9))), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.AccountBalanceWallet, null, tint = Color.White, modifier = Modifier.size(23.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (isAdmin) "WITHDRAWAL PAYMENTS" else "REQUEST WITHDRAWAL", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text(if (isAdmin) "Manage client payment requests" else "Submit and track your payment request", color = Muted, fontSize = 10.sp)
+            }
+            Surface(color = Color(0xFFE7F7EF), shape = RoundedCornerShape(20.dp)) {
+                Text("RECORD ONLY", color = Color(0xFF167348), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+            }
+        }
+
+        if (isAdmin) {
+            val pendingCount = requests.count { it.status.equals("pending", true) }
+            val paidCount = requests.count { it.status.equals("paid", true) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("TOTAL" to requests.size.toString(), "PENDING" to pendingCount.toString(), "PAID" to paidCount.toString()).forEach { item ->
+                    Column(Modifier.weight(1f).background(Color(0xFFF0F5FC), RoundedCornerShape(13.dp)).padding(10.dp)) {
+                        Text(item.first, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        Text(item.second, color = Navy, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+            if (requests.isEmpty()) {
+                Text("No withdrawal requests yet.", color = Muted, fontSize = 12.sp)
+            } else requests.forEach { item ->
+                Column(Modifier.fillMaxWidth().background(Color(0xFFF6F8FC), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(16.dp)).padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.userName, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("₹" + String.format(java.util.Locale.US, "%.2f", item.amount), color = Blue, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        val statusColor = when (item.status.lowercase()) {
+                            "paid" -> Color(0xFF16804A)
+                            "approved" -> Color(0xFF1767B1)
+                            else -> Color(0xFFB87916)
+                        }
+                        Surface(color = statusColor.copy(alpha = .12f), shape = RoundedCornerShape(20.dp)) {
+                            Text(item.status.uppercase(), color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                    }
+                    Text("PAY TO  •  " + item.paymentAddress, color = Muted, fontSize = 11.sp)
+                    Text("USER ID  •  " + item.userId, color = Muted, fontSize = 9.sp)
+                    if (item.status.equals("pending", true)) {
+                        Button(onClick = {
+                            db.collection("withdrawalRequests").document(item.id)
+                                .update("status", "approved", "approvedAt", FieldValue.serverTimestamp())
+                                .addOnSuccessListener { notice = "Withdrawal request approved." }
+                                .addOnFailureListener { notice = it.localizedMessage ?: "Could not approve request." }
+                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                            shape = RoundedCornerShape(12.dp)) {
+                            Text("APPROVE REQUEST", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (!item.status.equals("paid", true)) {
+                        Button(onClick = {
+                            val requestRef = db.collection("withdrawalRequests").document(item.id)
+                            requestRef.update("status", "paid", "paidAt", FieldValue.serverTimestamp())
+                                .addOnSuccessListener {
+                                    val notificationRef = db.collection("userNotifications").document(item.userId)
+                                        .collection("items").document()
+                                    notificationRef.set(mapOf(
+                                        "title" to "WITHDRAWAL PAID",
+                                        "message" to "You got paid.",
+                                        "type" to "withdrawal_paid",
+                                        "withdrawalId" to item.id,
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )).addOnSuccessListener { notice = "Marked as paid. User notification sent." }
+                                        .addOnFailureListener { notice = "Marked paid, but notification could not be sent: " + (it.localizedMessage ?: "unknown error") }
+                                }
+                                .addOnFailureListener { notice = it.localizedMessage ?: "Could not mark request as paid." }
+                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16804A)),
+                            shape = RoundedCornerShape(12.dp)) {
+                            Text("MARK AS PAID  •  SEND “YOU GOT PAID.”", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF0A234A), Color(0xFF1766AE), Color(0xFF3B4B91))),
+                RoundedCornerShape(18.dp)).padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("NEW WITHDRAWAL REQUEST", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Your Phonyva balance will not be changed. This section only records your request and payment status.",
+                    color = Color(0xFFDCEAFF), fontSize = 10.sp, lineHeight = 15.sp)
+                OutlinedTextField(value = amount, onValueChange = { amount = it.filter { ch -> ch.isDigit() || ch == '.' }.take(12) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Withdrawal amount (INR)") },
+                    leadingIcon = { Text("₹", color = Blue, fontWeight = FontWeight.Bold) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(13.dp), colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedLabelColor = Color(0xFFDCEAFF), unfocusedLabelColor = Color(0xFFDCEAFF),
+                        focusedBorderColor = Color(0xFFB9D8FF), unfocusedBorderColor = Color(0x668DB8E8),
+                        cursorColor = Color.White))
+                OutlinedTextField(value = paymentAddress, onValueChange = { paymentAddress = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("UPI ID / Wallet address") },
+                    leadingIcon = { Icon(Icons.Default.AccountBalance, null, tint = Blue) },
+                    shape = RoundedCornerShape(13.dp), colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedLabelColor = Color(0xFFDCEAFF), unfocusedLabelColor = Color(0xFFDCEAFF),
+                        focusedBorderColor = Color(0xFFB9D8FF), unfocusedBorderColor = Color(0x668DB8E8),
+                        cursorColor = Color.White))
+                Button(onClick = {
+                    val parsedAmount = amount.toDoubleOrNull()
+                    if (parsedAmount == null || parsedAmount <= 0.0) notice = "Enter a valid withdrawal amount."
+                    else if (paymentAddress.isBlank()) notice = "Enter your UPI ID or wallet address."
+                    else {
+                        submitting = true
+                        notice = ""
+                        db.collection("withdrawalRequests").add(mapOf(
+                            "userId" to uid,
+                            "userName" to userName.ifBlank { "IPRN PAY USER" },
+                            "amount" to parsedAmount,
+                            "currency" to "INR",
+                            "paymentAddress" to paymentAddress.trim(),
+                            "status" to "pending",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )).addOnSuccessListener {
+                            submitting = false
+                            amount = ""
+                            paymentAddress = ""
+                            notice = "Withdrawal request submitted successfully."
+                        }.addOnFailureListener {
+                            submitting = false
+                            notice = it.localizedMessage ?: "Could not submit withdrawal request."
+                        }
+                    }
+                }, enabled = !submitting, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC857), contentColor = Navy),
+                    shape = RoundedCornerShape(13.dp)) {
+                    if (submitting) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Navy)
+                    else Text("SUBMIT WITHDRAWAL REQUEST", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (notice.isNotBlank()) Text(notice, color = if (notice.contains("could not", true) || notice.contains("valid", true) || notice.contains("enter", true)) Color(0xFFB3261E) else Color(0xFF16804A), fontSize = 11.sp)
+            Text("MY WITHDRAWAL HISTORY", color = Navy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            if (requests.isEmpty()) Text("Your withdrawal requests will appear here.", color = Muted, fontSize = 11.sp)
+            requests.forEach { item ->
+                Row(Modifier.fillMaxWidth().background(Color(0xFFF4F7FC), RoundedCornerShape(13.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("₹" + String.format(java.util.Locale.US, "%.2f", item.amount), color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(item.paymentAddress, color = Muted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    val statusColor = when (item.status.lowercase()) {
+                        "paid" -> Color(0xFF16804A)
+                        "approved" -> Color(0xFF1767B1)
+                        else -> Color(0xFFB87916)
+                    }
+                    Surface(color = statusColor.copy(alpha = .12f), shape = RoundedCornerShape(20.dp)) {
+                        Text(item.status.uppercase(), color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                    }
+                }
+            }
+            if (notifications.isNotEmpty()) {
+                Text("ADMIN NOTIFICATIONS", color = Navy, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                notifications.forEach { item ->
+                    Row(Modifier.fillMaxWidth().background(Color(0xFFEAF7F0), RoundedCornerShape(12.dp)).padding(11.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.NotificationsActive, null, tint = Color(0xFF16804A))
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(item.first, color = Navy, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(item.second, color = Color(0xFF167348), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+        if (isAdmin && notice.isNotBlank()) Text(notice, color = if (notice.contains("could not", true)) Color(0xFFB3261E) else Color(0xFF16804A), fontSize = 10.sp)
+    }
+}
+
