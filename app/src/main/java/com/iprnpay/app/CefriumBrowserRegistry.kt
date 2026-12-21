@@ -26,7 +26,7 @@ internal object CefriumBrowserRegistry {
 
     @Synchronized fun release(browser: CefriumBrowser) {
         browsers.remove(browser)
-        if (!browser.isClosed) browser.close()
+        if (!browser.isClosed()) browser.close()
     }
 
     @Synchronized fun onPause() {
