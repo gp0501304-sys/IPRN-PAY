@@ -227,8 +227,8 @@ internal fun MyNumbersSection(uid: String) {
     val pageItems = filtered.drop(safePage * NUMBERS_PER_PAGE).take(NUMBERS_PER_PAGE)
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
-        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("MY NUMBERS", color = numbersNavy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
@@ -236,10 +236,10 @@ internal fun MyNumbersSection(uid: String) {
             }
             Text("${numbers.size} loaded", color = numbersBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        OutlinedTextField(query, { query = it }, label = { Text("Search number or country") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(query, { query = it }, label = { Text("Search number or country", fontSize = 11.sp) },
+            singleLine = true, modifier = Modifier.fillMaxWidth().height(49.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showCountries = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
+            OutlinedButton(onClick = { showCountries = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
                 Text(if (country == "All countries") "COUNTRY" else country, maxLines = 1, fontSize = 9.sp)
             }
             Box {
@@ -254,7 +254,7 @@ internal fun MyNumbersSection(uid: String) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { showSaveFilter = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("SAVE FILTER", fontSize = 9.sp) }
+            TextButton(onClick = { showSaveFilter = true }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)) { Text("SAVE FILTER", fontSize = 9.sp) }
             TextButton(onClick = { showSavedFilters = true }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("SAVED", fontSize = 9.sp) }
             TextButton(onClick = { showingHidden = !showingHidden; page = 0 }, contentPadding = PaddingValues(horizontal = 5.dp)) {
                 Text(if (showingHidden) "← NORMAL NUMBERS" else "HIDDEN NUMBERS", fontSize = 9.sp)
