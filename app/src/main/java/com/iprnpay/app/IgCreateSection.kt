@@ -373,13 +373,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         ).border(1.dp, Color(0xFF315B91), RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("NUMBER & OTP", color = Color(0xFFFFD36A), fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
                     Surface(onClick = { filterMenu = true }, color = Color(0xFF214879), shape = RoundedCornerShape(7.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF5279A8))) {
-                        Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.FilterList, null, tint = Color.White, modifier = Modifier.size(13.dp))
                             Text(selectedCountry.ifBlank { "FILTER" }, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
@@ -408,10 +407,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         }
                     }
                 }
+                Text(current?.let { (if (it.countryCode.isNotBlank()) "${it.countryCode} " else "") + it.number } ?: "No matching number",
+                    color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, modifier = Modifier.weight(1f))
             }
-            Text(current?.let { (if (it.countryCode.isNotBlank()) "${it.countryCode} " else "") + it.number } ?: "No matching number",
-                color = Color.White, fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { current?.let { copy(it.number, "Phone number") } }, enabled = current != null,
                     modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("COPY", fontSize = 9.sp) }
