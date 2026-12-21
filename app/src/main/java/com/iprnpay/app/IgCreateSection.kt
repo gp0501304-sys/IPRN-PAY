@@ -1,11 +1,17 @@
 package com.iprnpay.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color as AColor
+import android.util.Base64
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,159 +19,326 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.util.Base64
-import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
-import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 
 private const val IG_CREATE_HOME = "https://business.facebook.com/"
 private const val IG_CREATE_MAX_TABS = 10
+private const val IG_API_BASE = "https://panel.phonyva.com/api/v1/"
+
+private data class IgNumber(
+    val number: String, val country: String, val smsReceived: Boolean
+)
+
+private suspend fun igGet(token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(IG_API_BASE + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+        setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val code = connection.responseCode
+        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("Phonyva API HTTP $code")
+        JSONObject(body)
+    } finally { connection.disconnect() }
+}
+
+private fun igDialCode(number: String, country: String): String {
+    val normalized = number.filter { it.isDigit() }
+    val known = listOf(
+        "United States" to "1", "USA" to "1", "Canada" to "1",
+        "United Kingdom" to "44", "UK" to "44", "India" to "91",
+        "Pakistan" to "92", "Bangladesh" to "880", "Indonesia" to "62",
+        "Philippines" to "63", "Vietnam" to "84", "Germany" to "49",
+        "France" to "33", "Spain" to "34", "Italy" to "39",
+        "Netherlands" to "31", "Australia" to "61", "Brazil" to "55",
+        "Mexico" to "52", "Nigeria" to "234", "South Africa" to "27",
+        "Thailand" to "66", "Malaysia" to "60", "Turkey" to "90",
+        "Ukraine" to "380", "Russia" to "7", "Sweden" to "46"
+    )
+    val code = known.firstOrNull { country.contains(it.first, true) }?.second
+        ?: listOf("880","380","234","971","966","972","351","353","358","420","421","852","886","855","856","977","94","93","98","90","91","92","93","94","95","60","61","62","63","64","65","66","81","82","84","86","7","20","27","30","31","32","33","34","36","39","40","41","43","44","45","46","47","48","49","1").firstOrNull { normalized.startsWith(it) }.orEmpty()
+    return if (code.isBlank()) "" else "+$code"
+}
+
 @Composable
 internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val db = remember { FirebaseFirestore.getInstance() }
+    val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
-    val multiProfileSupported = remember {
-        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
+
+    var token by remember(uid) { mutableStateOf("") }
+    var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
+    var hidden by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedNumber by remember(uid) { mutableIntStateOf(0) }
+    var filter by remember(uid) { mutableStateOf("All numbers") }
+    var otp by remember(uid) { mutableStateOf("") }
+    var apiMessage by remember(uid) { mutableStateOf("") }
+    var loading by remember(uid) { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var hiddenListener by remember { mutableStateOf<ListenerRegistration?>(null) }
+
+    fun docId(number: String) = Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
+        Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+
+    fun copy(value: String, label: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+
+    fun loadNumbers() {
+        if (token.isBlank() || loading) return
+        loading = true
+        scope.launch {
+            try {
+                val all = mutableListOf<IgNumber>()
+                var page = 1
+                var more = true
+                while (more && page <= 100) {
+                    val root = igGet(token, "numbers?limit=100&page=$page")
+                    val data = root.optJSONArray("data") ?: org.json.JSONArray()
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        fun field(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
+                            item.optString(k).takeIf { it.isNotBlank() && it != "null" }
+                        }.orEmpty()
+                        val number = field("number", "phone_number", "phone", "mobile", "msisdn")
+                        if (number.isNotBlank()) all.add(IgNumber(number,
+                            field("country", "country_name", "countryName", "country_code").ifBlank { "Unknown country" },
+                            field("last_sms_at", "lastSmsAt", "last_sms", "lastSms").isNotBlank()))
+                    }
+                    val meta = root.optJSONObject("pagination") ?: root.optJSONObject("meta")
+                    more = meta?.let { it.optBoolean("has_more", it.optBoolean("hasMore", it.optInt("current_page", page) < it.optInt("last_page", page))) }
+                        ?: (data.length() >= 100)
+                    page++
+                    if (data.length() == 0) more = false
+                }
+                numbers = all.distinctBy { it.number }
+                val cache = org.json.JSONArray()
+                numbers.forEach { cache.put(JSONObject().put("number", it.number).put("country", it.country).put("smsReceived", it.smsReceived)) }
+                prefs.edit().putString("numbers", cache.toString()).apply()
+                if (selectedNumber >= numbers.size) selectedNumber = 0
+                apiMessage = if (numbers.isEmpty()) "No allotted numbers found." else ""
+            } catch (e: Exception) {
+                apiMessage = e.localizedMessage ?: "Could not load numbers."
+            } finally { loading = false }
+        }
+    }
+
+    LaunchedEffect(uid) {
+        try {
+            val cache = org.json.JSONArray(prefs.getString("numbers", "[]"))
+            numbers = (0 until cache.length()).mapNotNull { i -> cache.optJSONObject(i)?.let {
+                IgNumber(it.optString("number"), it.optString("country", "Unknown country"), it.optBoolean("smsReceived"))
+            } }
+        } catch (_: Exception) { }
+        db.collection("privateClientApiConfigs").document(uid).get()
+            .addOnSuccessListener { doc ->
+                token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
+                if (token.isNotBlank()) loadNumbers()
+                else apiMessage = "Connect the Phonyva API in MY BALANCE first."
+            }
+            .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not load API connection." }
+        val numbersRef = db.collection("users").document(uid).collection("myNumbersData")
+        hiddenListener = numbersRef.addSnapshotListener { snap, _ ->
+            if (snap != null) hidden = snap.documents.filter { it.getBoolean("hidden") == true }.map { it.id }.toSet()
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            webViews.values.toList().forEach { view ->
-                view.stopLoading()
-                view.destroy()
-            }
+            hiddenListener?.remove()
+            webViews.values.toList().forEach { view -> view.stopLoading(); view.destroy() }
             webViews.clear()
+        }
+    }
+
+    val visibleNumbers = numbers.filter { n ->
+        val isHidden = docId(n.number) in hidden
+        when (filter) {
+            "Normal numbers" -> !isHidden
+            "Hidden numbers" -> isHidden
+            "SMS received" -> n.smsReceived
+            "No SMS yet" -> !n.smsReceived
+            else -> true
+        }
+    }
+    val current = visibleNumbers.getOrNull(selectedNumber)
+    LaunchedEffect(current?.number, token) {
+        otp = ""
+        if (current != null && token.isNotBlank()) {
+            while (true) {
+                try {
+                    val root = igGet(token, "sms?limit=100")
+                    val data = root.optJSONArray("data") ?: org.json.JSONArray()
+                    var match = ""
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        fun field(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
+                            item.optString(k).takeIf { it.isNotBlank() && it != "null" }
+                        }.orEmpty()
+                        val candidates = listOf(field("sender", "from", "number", "phone", "recipient", "phone_number", "msisdn"))
+                        if (candidates.none { it.filter(Char::isDigit).takeLast(7) == current.number.filter(Char::isDigit).takeLast(7) }) continue
+                        val message = field("message", "body", "text", "content")
+                        val code = Regex("(?<!\\d)\\d{4,8}(?!\\d)").find(message)?.value
+                        if (code != null) { match = code; break }
+                    }
+                    otp = match
+                } catch (_: Exception) { }
+                delay(15000)
+            }
         }
     }
 
     Column(Modifier.fillMaxSize().background(Color.White)) {
         Row(
-            Modifier.fillMaxWidth()
-                .background(Color(0xFF071A3D))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 7.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxWidth().background(Color(0xFF071A3D))
+                .horizontalScroll(rememberScrollState()).padding(horizontal = 7.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             tabs.forEach { tab ->
                 val active = selectedTab == tab
-                Surface(
-                    onClick = { selectedTab = tab },
-                    color = if (active) Color(0xFF1C5792) else Color(0xFF102D5B),
-                    shape = RoundedCornerShape(9.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp, if (active) Color(0xFFFFD36A) else Color(0xFF49688F)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 11.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Surface(onClick = { selectedTab = tab }, color = if (active) Color(0xFF1C5792) else Color(0xFF102D5B),
+                    shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp,
+                        if (active) Color(0xFFFFD36A) else Color(0xFF49688F))) {
+                    Row(Modifier.padding(start = 11.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("TAB $tab", color = Color.White, fontSize = 12.sp)
-                        if (tabs.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    webViews.remove(tab)?.let { view ->
-                                        view.stopLoading()
-                                        view.destroy()
-                                    }
-                                    tabs.remove(tab)
-                                    if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
-                                },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Close TAB $tab",
-                                    tint = Color.White, modifier = Modifier.size(14.dp))
-                            }
+                        if (tabs.size > 1) IconButton(onClick = {
+                            webViews.remove(tab)?.let { it.stopLoading(); it.destroy() }
+                            tabs.remove(tab)
+                            if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
+                        }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Close, "Close TAB $tab", tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
             }
-            if (tabs.size < IG_CREATE_MAX_TABS) {
-                IconButton(
-                    onClick = {
-                        val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
-                        tabs.add(next)
-                        selectedTab = next
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add tab", tint = Color(0xFFFFD36A))
-                }
+            if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
+                val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
+                tabs.add(next); selectedTab = next
+            }, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Default.Add, "Add tab", tint = Color(0xFFFFD36A))
             }
         }
 
         if (!multiProfileSupported) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "Separate browser profiles are not supported by the Android System WebView installed on this device. Update Android System WebView or Chrome to use isolated tabs.",
-                    color = Color(0xFF071A3D), fontSize = 14.sp
-                )
+                Text("Separate browser profiles are not supported by the Android System WebView installed on this device. Update Android System WebView or Chrome to use isolated tabs.",
+                    color = Color(0xFF071A3D), fontSize = 14.sp)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 tabs.forEach { tab ->
                     key(tab) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { context ->
-                                WebView(context).apply {
-                                    // Assign a dedicated persistent WebView profile before settings or navigation.
-                                    WebViewCompat.setProfile(this, "iprn_ig_create_tab_$tab")
-                                    setBackgroundColor(AColor.WHITE)
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.loadsImagesAutomatically = true
-                                    settings.useWideViewPort = true
-                                    settings.loadWithOverviewMode = true
-                                    settings.javaScriptCanOpenWindowsAutomatically = false
-                                    settings.setSupportMultipleWindows(false)
-                                    webViewClient = WebViewClient()
-                                    webViews[tab] = this
-                                    loadUrl(IG_CREATE_HOME)
-                                }
-                            },
-                            update = { view ->
-                                view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE
+                        AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
+                            WebView(ctx).apply {
+                                WebViewCompat.setProfile(this, "iprn_ig_create_tab_$tab")
+                                setBackgroundColor(AColor.WHITE)
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
+                                webViewClient = WebViewClient()
+                                webViews[tab] = this
+                                loadUrl(IG_CREATE_HOME)
                             }
-                        )
+                        }, update = { view -> view.visibility = if (selectedTab == tab) View.VISIBLE else View.GONE })
                     }
                 }
             }
         }
+
+        Column(Modifier.fillMaxWidth().background(Color(0xFFF3F6FC)).padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(current?.let { "${it.country}  ${igDialCode(it.number, it.country)}" } ?: "No number available",
+                    color = Color(0xFF304765), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f), maxLines = 1)
+                Box {
+                    Surface(onClick = { filterMenu = true }, color = Color(0xFFE2EAF7), shape = RoundedCornerShape(9.dp)) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.FilterList, null, tint = Color(0xFF1459B2), modifier = Modifier.size(15.dp))
+                            Text("FILTER", color = Color(0xFF1459B2), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                        listOf("All numbers", "Normal numbers", "Hidden numbers", "SMS received", "No SMS yet").forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = {
+                                filter = option; selectedNumber = 0; filterMenu = false
+                            })
+                        }
+                    }
+                }
+            }
+            Text(current?.number ?: "No matching number", color = Color(0xFF071A3D), fontSize = 25.sp,
+                fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { current?.let { copy(it.number, "Phone number") } }, enabled = current != null,
+                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("COPY", fontSize = 9.sp) }
+                OutlinedButton(onClick = {
+                    current?.let { n ->
+                        val id = docId(n.number)
+                        hidden = hidden + id
+                        db.collection("users").document(uid).collection("myNumbersData").document(id)
+                            .set(mapOf("hidden" to true, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                            .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not hide number." }
+                        if (selectedNumber >= visibleNumbers.size - 1) selectedNumber = 0
+                    }
+                }, enabled = current != null && docId(current.number) !in hidden,
+                    modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
+                    Icon(Icons.Default.VisibilityOff, null, modifier = Modifier.size(12.dp)); Text("HIDE", fontSize = 9.sp)
+                }
+                OutlinedButton(onClick = { if (visibleNumbers.isNotEmpty()) selectedNumber = (selectedNumber + 1) % visibleNumbers.size },
+                    enabled = visibleNumbers.size > 1, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("NEXT", fontSize = 9.sp) }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(otp.ifBlank { "Waiting for OTP..." }, color = if (otp.isBlank()) Color(0xFF71809A) else Color(0xFF071A3D),
+                    fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f), maxLines = 1)
+                OutlinedButton(onClick = { if (otp.isNotBlank()) copy(otp, "OTP") }, enabled = otp.isNotBlank(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp)) {
+                    Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp)); Text("COPY", fontSize = 9.sp)
+                }
+            }
+            if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF71809A), fontSize = 9.sp, maxLines = 1)
+        }
     }
 }
-
