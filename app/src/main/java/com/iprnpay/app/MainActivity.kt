@@ -6,6 +6,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -662,7 +665,13 @@ private fun PanelScreen(
     Box(modifier.background(Color.White)) {
         AndroidView(
             factory = { ctx ->
+                val profileName = "iprn_panel_" + uid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(48)
+                check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    "This Android System WebView does not support isolated Panel profiles. Update Android System WebView."
+                }
+                ProfileStore.getInstance().getOrCreateProfile(profileName)
                 WebView(ctx).apply {
+                    WebViewCompat.setProfile(this, profileName)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
