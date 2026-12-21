@@ -35,6 +35,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
+import com.google.firebase.firestore.ListenerRegistration
 
 private val Navy = Color(0xFF071A3D)
 private val DeepBlue = Color(0xFF0A2858)
@@ -79,8 +81,12 @@ private fun IprnPayApp() {
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var accountName by remember { mutableStateOf("") }
+    var warningText by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var warningListener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
     fun signOut() {
+        warningListener?.remove(); warningListener = null; warningText = null
+        auth.currentUser?.uid?.let { uid -> rtdb.getReference("presence").child(uid).setValue(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP)) }
         auth.signOut()
         screen = Screen.LOGIN
         selectedTab = 0
@@ -132,6 +138,17 @@ private fun IprnPayApp() {
                                                 } else {
                                                     isAdmin = role == "admin"
                                                     accountName = doc.getString("fullName") ?: user.email.orEmpty()
+                                                    val presenceRef = rtdb.getReference("presence").child(user.uid)
+                                                    presenceRef.onDisconnect().setValue(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP))
+                                                    presenceRef.setValue(mapOf("online" to true, "lastSeen" to ServerValue.TIMESTAMP))
+                                                    warningListener?.remove()
+                                                    warningListener = db.collection("userWarnings").document(user.uid).addSnapshotListener { warning, _ ->
+                                                        val active = warning?.getBoolean("enabled") == true
+                                                        val expiry = warning?.getLong("expiresAt")
+                                                        if (active && (expiry == null || expiry > System.currentTimeMillis())) {
+                                                            warningText = (warning?.getString("title") ?: "ADMIN WARNING") to (warning?.getString("message") ?: "")
+                                                        } else warningText = null
+                                                    }
                                                     selectedTab = 0
                                                     screen = Screen.DASHBOARD
                                                 }
@@ -197,6 +214,11 @@ private fun IprnPayApp() {
                 accountName = accountName
             )
             Screen.USERS -> UsersScreen(onBack = { screen = Screen.DASHBOARD })
+        }
+        if (warningText != null && screen == Screen.DASHBOARD) {
+            AlertDialog(onDismissRequest = { }, title = { Text(warningText!!.first) },
+                text = { Text(warningText!!.second) },
+                confirmButton = { TextButton(onClick = { warningText = null }) { Text("OK") } })
         }
     }
 }
