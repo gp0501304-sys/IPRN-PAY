@@ -182,15 +182,17 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
     var versionName by remember { mutableStateOf(currentUpdate?.versionName ?: BuildConfig.VERSION_NAME) }
     var apkUrl by remember { mutableStateOf(currentUpdate?.apkUrl.orEmpty()) }
     var notes by remember { mutableStateOf(currentUpdate?.releaseNotes.orEmpty()) }
+    var mandatory by remember { mutableStateOf(currentUpdate?.mandatory ?: false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
 
-    LaunchedEffect(currentUpdate?.versionCode, currentUpdate?.versionName, currentUpdate?.apkUrl, currentUpdate?.releaseNotes) {
+    LaunchedEffect(currentUpdate?.versionCode, currentUpdate?.versionName, currentUpdate?.apkUrl, currentUpdate?.releaseNotes, currentUpdate?.mandatory) {
         currentUpdate?.let {
             versionCode = it.versionCode.toString()
             versionName = it.versionName
             apkUrl = it.apkUrl
             notes = it.releaseNotes
+            mandatory = it.mandatory
         }
     }
 
@@ -209,6 +211,13 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
             modifier = Modifier.fillMaxWidth(), minLines = 2)
         OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Release notes (optional)") },
             modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = mandatory, onCheckedChange = { mandatory = it })
+            Column {
+                Text("REQUIRE THIS UPDATE", color = UpdateNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Off = optional update; users can choose LATER.", color = UpdateMuted, fontSize = 10.sp)
+            }
+        }
         Button(onClick = {
             val code = versionCode.toLongOrNull()
             val uri = runCatching { Uri.parse(apkUrl) }.getOrNull()
@@ -224,13 +233,13 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
                     "updateVersionName" to versionName.trim(),
                     "updateApkUrl" to apkUrl.trim(),
                     "updateReleaseNotes" to notes.trim(),
-                    "updateMandatory" to true,
+                    "updateMandatory" to mandatory,
                     "updateEnabled" to true,
                     "updatePublishedBy" to currentUid,
                     "updatePublishedAt" to FieldValue.serverTimestamp()
                 ), SetOptions.merge()).addOnSuccessListener {
                     busy = false
-                    notice = "Mandatory update published. Users must install version ${versionName.trim()}."
+                    notice = if (mandatory) "Required update published for version ${versionName.trim()}." else "Optional update published. Users can update now or later."
                 }.addOnFailureListener { error ->
                     busy = false
                     notice = error.localizedMessage ?: "Could not publish the update."
@@ -238,7 +247,7 @@ fun AdminUpdateSection(currentUid: String, currentUpdate: AppUpdateInfo?) {
             }
         }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = UpdateBlue)) {
-            Text(if (busy) "PUBLISHING…" else "SEND MANDATORY UPDATE")
+            Text(if (busy) "PUBLISHING…" else if (mandatory) "PUBLISH REQUIRED UPDATE" else "PUBLISH OPTIONAL UPDATE")
         }
         OutlinedButton(onClick = {
             busy = true
