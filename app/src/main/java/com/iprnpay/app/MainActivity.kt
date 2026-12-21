@@ -1,8 +1,14 @@
 package com.iprnpay.app
 
 import android.os.Bundle
-import com.cefrium.CefriumBrowser
-import com.cefrium.CefriumProfile
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -57,12 +63,6 @@ private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
 private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
-private fun configurePanelChromium(browser: CefriumBrowser, desktopMode: Boolean) {
-    browser.setJavaScriptEnabled(true)
-    browser.setUserAgentOverride(if (desktopMode) DESKTOP_USER_AGENT else null)
-    browser.setPinchToZoomEnabled(true)
-    browser.setZoomLevel(0.0)
-}
 private val auth by lazy { FirebaseAuth.getInstance() }
 // Firestore Android keeps a persistent on-device disk cache by default.
 // Cache-first screens use Source.CACHE; manual refreshes use Source.SERVER.
@@ -81,16 +81,6 @@ private fun updatePresence(online: Boolean) {
 }
 
 class MainActivity : ComponentActivity() {
-    override fun onPause() {
-        CefriumBrowserRegistry.onPause()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        CefriumBrowserRegistry.onResume()
-    }
-
     override fun onStart() {
         super.onStart()
         updatePresence(true)
@@ -573,13 +563,12 @@ private fun PanelScreen(
     var notice by remember { mutableStateOf("") }
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
-    var chromiumBrowserRef by remember { mutableStateOf<CefriumBrowser?>(null) }
+    var panelWebView by remember { mutableStateOf<WebView?>(null) }
     val latestDesktopMode = rememberUpdatedState(desktopMode)
 
-    // Consume Android Back while this browser tab is active so it never exits
-    // to Login. Navigate only this WebView's own history when one exists.
+    // Consume Android Back while Panel is active; navigate its own page history.
     BackHandler(enabled = selectedTab == 1) {
-        chromiumBrowserRef?.let { browser -> if (!browser.isClosed() && browser.canGoBack()) browser.goBack() }
+        panelWebView?.let { view -> if (view.canGoBack()) view.goBack() }
     }
 
     var assignedUrl by remember { mutableStateOf<String?>(null) }
@@ -664,55 +653,78 @@ private fun PanelScreen(
     var lastRequestedUrl by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { chromiumBrowserRef?.let(CefriumBrowserRegistry::release); chromiumBrowserRef = null }
+        onDispose {
+            panelWebView?.let { view ->
+                view.stopLoading()
+                view.destroy()
+            }
+            panelWebView = null
+        }
     }
 
     Box(modifier.background(Color.White)) {
         AndroidView(
             factory = { ctx ->
-                val activity = requireNotNull(ctx.findActivity()) { "Chromium needs an Activity context." }
                 val profileName = "iprn_panel_" + uid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(48)
-                CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName)).apply {
-                    configurePanelChromium(this, desktopMode)
-                    setOnLoadingStateChangedListener { loading, _, _ ->
-                        if (!loading && !isClosed() && latestDesktopMode.value) {
-                            val desktopViewportScript = """
-                                (function() {
-                                    var meta = document.querySelector('meta[name="viewport"]');
-                                    if (!meta && document.head) {
-                                        meta = document.createElement('meta');
-                                        meta.name = 'viewport';
-                                        document.head.appendChild(meta);
-                                    }
-                                    if (meta) meta.setAttribute('content', 'width=1280, initial-scale=1.0');
-                                    document.documentElement.style.minWidth = '';
-                                    if (document.body) document.body.style.minWidth = '';
-                                })();
-                            """.trimIndent()
-                            evaluateJavaScript(desktopViewportScript)
+                check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    "This Android System WebView does not support isolated Panel profiles. Update Android System WebView."
+                }
+                ProfileStore.getInstance().getOrCreateProfile(profileName)
+                WebView(ctx).apply {
+                    WebViewCompat.setProfile(this, profileName)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setSupportMultipleWindows(false)
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else WebSettings.getDefaultUserAgent(ctx)
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (latestDesktopMode.value) {
+                                val desktopViewportScript = """
+                                    (function() {
+                                        var meta = document.querySelector('meta[name="viewport"]');
+                                        if (!meta && document.head) {
+                                            meta = document.createElement('meta');
+                                            meta.name = 'viewport';
+                                            document.head.appendChild(meta);
+                                        }
+                                        if (meta) meta.setAttribute('content', 'width=1280, initial-scale=1.0');
+                                        document.documentElement.style.minWidth = '';
+                                        if (document.body) document.body.style.minWidth = '';
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(desktopViewportScript, null)
+                            }
                         }
                     }
-                    chromiumBrowserRef = this
-                    CefriumBrowserRegistry.register(this)
+                    panelWebView = this
                     lastRequestedUrl = currentUrl
                     loadUrl(currentUrl)
-                    getSurfaceContainer()
                 }
             },
-            update = {
-                val browser = chromiumBrowserRef
-                if (browser != null && !browser.isClosed()) {
-                    CefriumBrowserRegistry.setVisible(browser, selectedTab == 1)
-                    configurePanelChromium(browser, desktopMode)
-                    if (appliedDesktopMode != desktopMode) {
-                        appliedDesktopMode = desktopMode
-                        val activeUrl = browser.getUrl()?.takeIf { it.isNotBlank() } ?: currentUrl
-                        lastRequestedUrl = activeUrl
-                        browser.loadUrl(activeUrl)
-                    } else if (lastRequestedUrl != currentUrl) {
-                        lastRequestedUrl = currentUrl
-                        browser.loadUrl(currentUrl)
-                    }
+            update = { view ->
+                panelWebView = view
+                view.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else WebSettings.getDefaultUserAgent(view.context)
+                if (appliedDesktopMode != desktopMode) {
+                    appliedDesktopMode = desktopMode
+                    val activeUrl = view.url?.takeIf { it.isNotBlank() } ?: currentUrl
+                    lastRequestedUrl = activeUrl
+                    view.loadUrl(activeUrl)
+                } else if (lastRequestedUrl != currentUrl) {
+                    lastRequestedUrl = currentUrl
+                    view.loadUrl(currentUrl)
                 }
             },
             modifier = Modifier.fillMaxSize()
@@ -877,7 +889,7 @@ private fun PanelScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledTonalButton(
-                onClick = { loadPanelData(Source.SERVER); chromiumBrowserRef?.takeIf { !it.isClosed() }?.reload() },
+                onClick = { loadPanelData(Source.SERVER); panelWebView?.reload() },
                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                 modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
@@ -888,10 +900,7 @@ private fun PanelScreen(
                     onClick = {
                         val nextMode = !desktopMode
                         onDesktopModeChange(nextMode)
-                        chromiumBrowserRef?.let { browser ->
-                            if (!browser.isClosed()) configurePanelChromium(browser, nextMode)
-                            // AndroidView.update reloads once after the persisted mode changes.
-                        }
+                        // AndroidView.update applies the selected user agent and reloads the active URL.
                     },
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                     modifier = Modifier.height(36.dp),
