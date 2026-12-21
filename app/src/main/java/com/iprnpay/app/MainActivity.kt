@@ -1138,6 +1138,19 @@ private fun UsersScreen(onBack: () -> Unit) {
     fun loadMoreRequests() { if (hasMoreRequests) loadRequests(Source.SERVER, append = true) }
     fun loadMoreUsers() { if (hasMoreUsers) loadUsers(Source.SERVER, append = true) }
     fun saveUserChange(uid: String, fields: Map<String, Any>, message: String, after: () -> Unit = {}) {
+        val current = users.firstOrNull { it.uid == uid }
+        val hasChanges = fields.any { (key, value) ->
+            when (key) {
+                "status" -> current?.status != value
+                "fullName" -> current?.name != value
+                else -> true
+            }
+        }
+        if (!hasChanges) {
+            notice = "No changes to save."
+            after()
+            return
+        }
         busy = true
         db.collection("users").document(uid).update(fields)
             .addOnSuccessListener {
@@ -1454,6 +1467,11 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                 val sms = phonyvaApiGet(value, "sms?limit=1")
                 if (balance.optJSONArray("data") == null || numbers.optJSONArray("data") == null || sms.optJSONArray("data") == null) {
                     throw IllegalStateException("Unexpected response format from one of the Phonyva endpoints.")
+                }
+                if (value == token && token.isNotBlank()) {
+                    busy = false; showAddApi = false; tokenInput = ""
+                    message = "Phonyva API token verified. No settings change was needed."
+                    return@launch
                 }
                 db.collection("privateClientApiConfigs").document(uid).set(mapOf(
                     "token" to value, "enabled" to true, "provider" to "phonyva",
