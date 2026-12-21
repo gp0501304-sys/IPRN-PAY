@@ -34,8 +34,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.functions.FirebaseFunctions
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ServerValue
 import com.google.firebase.firestore.ListenerRegistration
 
 private val Navy = Color(0xFF071A3D)
@@ -47,7 +45,6 @@ private val Muted = Color(0xFF71809A)
 private val auth by lazy { FirebaseAuth.getInstance() }
 private val db by lazy { FirebaseFirestore.getInstance() }
 private val functions by lazy { FirebaseFunctions.getInstance() }
-private val rtdb by lazy { FirebaseDatabase.getInstance() }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,7 +83,7 @@ private fun IprnPayApp() {
 
     fun signOut() {
         warningListener?.remove(); warningListener = null; warningText = null
-        auth.currentUser?.uid?.let { uid -> rtdb.getReference("presence").child(uid).setValue(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP)) }
+        auth.currentUser?.uid?.let { uid -> db.collection("presence").document(uid).set(mapOf("online" to false, "lastSeen" to FieldValue.serverTimestamp())) }
         auth.signOut()
         screen = Screen.LOGIN
         selectedTab = 0
@@ -138,9 +135,7 @@ private fun IprnPayApp() {
                                                 } else {
                                                     isAdmin = role == "admin"
                                                     accountName = doc.getString("fullName") ?: user.email.orEmpty()
-                                                    val presenceRef = rtdb.getReference("presence").child(user.uid)
-                                                    presenceRef.onDisconnect().setValue(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP))
-                                                    presenceRef.setValue(mapOf("online" to true, "lastSeen" to ServerValue.TIMESTAMP))
+                                                    db.collection("presence").document(user.uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()))
                                                     warningListener?.remove()
                                                     warningListener = db.collection("userWarnings").document(user.uid).addSnapshotListener { warning, _ ->
                                                         val active = warning?.getBoolean("enabled") == true
@@ -440,15 +435,12 @@ private fun UsersScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { refresh() }
     DisposableEffect(users.map { it.uid }) {
-        val refs=users.map { u ->
-            val ref=rtdb.getReference("presence").child(u.uid)
-            val l=object: com.google.firebase.database.ValueEventListener {
-                override fun onDataChange(s:com.google.firebase.database.DataSnapshot) { online=if(s.child("online").getValue(Boolean::class.java)==true) online+u.uid else online-u.uid }
-                override fun onCancelled(e:com.google.firebase.database.DatabaseError) {}
+        val regs=users.map { u ->
+            db.collection("presence").document(u.uid).addSnapshotListener { snap, _ ->
+                online=if(snap?.getBoolean("online")==true) online+u.uid else online-u.uid
             }
-            ref.addValueEventListener(l);ref to l
         }
-        onDispose { refs.forEach { it.first.removeEventListener(it.second) } }
+        onDispose { regs.forEach { it.remove() } }
     }
     Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
