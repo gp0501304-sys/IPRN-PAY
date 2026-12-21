@@ -55,12 +55,11 @@ private val Blue = Color(0xFF1459B2)
 private val Gold = Color(0xFFFFC857)
 private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
-private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-private const val MOBILE_USER_AGENT = "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
 private fun configurePanelChromium(browser: CefriumBrowser, desktopMode: Boolean) {
     browser.setJavaScriptEnabled(true)
-    browser.setUserAgentOverride(if (desktopMode) DESKTOP_USER_AGENT else MOBILE_USER_AGENT)
+    browser.setUserAgentOverride(if (desktopMode) DESKTOP_USER_AGENT else null)
     browser.setPinchToZoomEnabled(true)
     browser.setZoomLevel(0.0)
 }
@@ -579,7 +578,7 @@ private fun PanelScreen(
     // Consume Android Back while this browser tab is active so it never exits
     // to Login. Navigate only this WebView's own history when one exists.
     BackHandler(enabled = selectedTab == 1) {
-        chromiumBrowserRef?.let { browser -> if (!browser.isClosed && browser.canGoBack()) browser.goBack() }
+        chromiumBrowserRef?.let { browser -> if (!browser.isClosed() && browser.canGoBack()) browser.goBack() }
     }
 
     var assignedUrl by remember { mutableStateOf<String?>(null) }
@@ -696,7 +695,7 @@ private fun PanelScreen(
                     CefriumBrowserRegistry.register(this)
                     lastRequestedUrl = currentUrl
                     loadUrl(currentUrl)
-                    surfaceContainer
+                    getSurfaceContainer()
                 }
             },
             update = {
@@ -705,7 +704,7 @@ private fun PanelScreen(
                     configurePanelChromium(browser, desktopMode)
                     if (appliedDesktopMode != desktopMode) {
                         appliedDesktopMode = desktopMode
-                        val activeUrl = browser.url?.takeIf { it.isNotBlank() } ?: currentUrl
+                        val activeUrl = browser.getUrl()?.takeIf { it.isNotBlank() } ?: currentUrl
                         lastRequestedUrl = activeUrl
                         browser.loadUrl(activeUrl)
                     } else if (lastRequestedUrl != currentUrl) {
@@ -876,7 +875,7 @@ private fun PanelScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledTonalButton(
-                onClick = { loadPanelData(Source.SERVER); chromiumBrowserRef?.takeIf { !it.isClosed }?.reload() },
+                onClick = { loadPanelData(Source.SERVER); chromiumBrowserRef?.takeIf { !it.isClosed() }?.reload() },
                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                 modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
