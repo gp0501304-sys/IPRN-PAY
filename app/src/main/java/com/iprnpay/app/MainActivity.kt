@@ -33,6 +33,8 @@ import androidx.core.view.WindowCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.database.FirebaseDatabase
 
 private val Navy = Color(0xFF071A3D)
 private val DeepBlue = Color(0xFF0A2858)
@@ -42,6 +44,8 @@ private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
 private val auth by lazy { FirebaseAuth.getInstance() }
 private val db by lazy { FirebaseFirestore.getInstance() }
+private val functions by lazy { FirebaseFunctions.getInstance() }
+private val rtdb by lazy { FirebaseDatabase.getInstance() }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -388,84 +392,101 @@ private fun DashboardScreen(
 
 @Composable
 private fun UsersScreen(onBack: () -> Unit) {
+    data class U(val uid:String,val name:String,val email:String,val status:String)
+    var users by remember { mutableStateOf<List<U>>(emptyList()) }
     var requests by remember { mutableStateOf<List<AccountRequest>>(emptyList()) }
-    var users by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
     var notice by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var add by remember { mutableStateOf(false) }
+    var nm by remember { mutableStateOf("") }; var em by remember { mutableStateOf("") }; var pw by remember { mutableStateOf("") }
+    var target by remember { mutableStateOf<U?>(null) }; var edit by remember { mutableStateOf("") }
+    var warn by remember { mutableStateOf<U?>(null) }; var wt by remember { mutableStateOf("") }; var wm by remember { mutableStateOf("") }
+    var enabled by remember { mutableStateOf(true) }; var mode by remember { mutableStateOf("temporary") }; var mins by remember { mutableStateOf("60") }
+    var online by remember { mutableStateOf<Set<String>>(emptySet()) }
     fun refresh() {
-        loading = true
-        db.collection("accountRequests").get()
-            .addOnSuccessListener { snap ->
-                requests = snap.documents.map { d ->
-                    AccountRequest(d.id, d.getString("fullName") ?: "Unnamed", d.getString("mobile") ?: "", d.getString("email") ?: "", d.getString("message") ?: "", d.getString("status") ?: "pending")
-                }
-                db.collection("users").get()
-                    .addOnSuccessListener { userSnap ->
-                        users = userSnap.documents.map { d -> (d.getString("fullName") ?: d.getString("email") ?: d.id) to (d.getString("role") ?: "user") }
-                        loading = false
-                    }
-                    .addOnFailureListener { e -> loading = false; notice = e.localizedMessage ?: "Could not load users." }
-            }
-            .addOnFailureListener { e -> loading = false; notice = e.localizedMessage ?: "Could not load account requests." }
+        db.collection("accountRequests").get().addOnSuccessListener { s ->
+            requests=s.documents.map { d -> AccountRequest(d.id,d.getString("fullName")?:"Unnamed",d.getString("mobile")?:"",d.getString("email")?:"",d.getString("message")?:"",d.getString("status")?:"pending") }
+            db.collection("users").get().addOnSuccessListener { us ->
+                users=us.documents.map { d -> U(d.id,d.getString("fullName")?:d.getString("email")?:d.id,d.getString("email")?:"",d.getString("status")?:"active") }
+            }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load users" }
+        }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load requests" }
+    }
+    fun invoke(name:String,args:Map<String,Any>,message:String,after:()->Unit={}) {
+        busy=true
+        functions.getHttpsCallable(name).call(args).addOnSuccessListener { busy=false;notice=message;after();refresh() }
+            .addOnFailureListener { busy=false;notice=it.localizedMessage ?: "Action failed" }
     }
     LaunchedEffect(Unit) { refresh() }
-    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Blue) }
-            Column(Modifier.weight(1f)) {
-                Text("USERS", color = Navy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Account approvals and registered users", color = Muted, fontSize = 11.sp)
+    DisposableEffect(users.map { it.uid }) {
+        val refs=users.map { u ->
+            val ref=rtdb.getReference("presence").child(u.uid)
+            val l=object: com.google.firebase.database.ValueEventListener {
+                override fun onDataChange(s:com.google.firebase.database.DataSnapshot) { online=if(s.child("online").getValue(Boolean::class.java)==true) online+u.uid else online-u.uid }
+                override fun onCancelled(e:com.google.firebase.database.DatabaseError) {}
             }
-            IconButton(onClick = { refresh() }) { Icon(Icons.Default.Refresh, "Refresh", tint = Blue) }
+            ref.addValueEventListener(l);ref to l
         }
-        Spacer(Modifier.height(10.dp))
-        if (notice.isNotBlank()) NoticeCard(notice)
-        if (loading) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue); Spacer(Modifier.height(12.dp)) }
-        SectionHeading("ACCOUNT REQUESTS", "${requests.count { it.status == "pending" }} PENDING")
-        if (requests.isEmpty() && !loading) EmptyCard("No account requests yet.")
-        requests.forEach { req ->
-            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).background(Color.White, RoundedCornerShape(17.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(17.dp)).padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(req.name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(req.mobile, color = Muted, fontSize = 11.sp)
-                        if (req.email.isNotBlank()) Text(req.email, color = Muted, fontSize = 11.sp)
-                    }
-                    StatusPill(req.status)
-                }
-                if (req.message.isNotBlank()) { Spacer(Modifier.height(7.dp)); Text(req.message, color = Color(0xFF53647E), fontSize = 11.sp) }
-                if (req.status == "pending") {
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            db.collection("accountRequests").document(req.id).update("status", "approved")
-                                .addOnSuccessListener { notice = "Request marked approved. Create the user's Firebase Authentication account and users profile before they can sign in."; refresh() }
-                                .addOnFailureListener { e -> notice = e.localizedMessage ?: "Approval failed." }
-                        }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Text("APPROVE", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            db.collection("accountRequests").document(req.id).update("status", "rejected")
-                                .addOnSuccessListener { notice = "Request rejected."; refresh() }
-                                .addOnFailureListener { e -> notice = e.localizedMessage ?: "Could not reject request." }
-                        }, modifier = Modifier.weight(1f)) { Text("REJECT", fontSize = 11.sp) }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        SectionHeading("REGISTERED ACCOUNTS", "${users.size} TOTAL")
-        if (users.isEmpty() && !loading) EmptyCard("No user profiles found.")
-        users.forEach { (name, role) ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color.White, RoundedCornerShape(14.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AccountCircle, null, tint = Blue, modifier = Modifier.size(25.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(name, color = Navy, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                StatusPill(role)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
+        onDispose { refs.forEach { it.first.removeEventListener(it.second) } }
     }
+    Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onBack){Icon(Icons.Default.ArrowBack,"Back",tint=Blue)}
+            Column(Modifier.weight(1f)){Text("USERS",color=Navy,fontSize=22.sp,fontWeight=FontWeight.ExtraBold);Text("Manage accounts and access",color=Muted,fontSize=11.sp)}
+            IconButton(onClick={refresh()}){Icon(Icons.Default.Refresh,"Refresh",tint=Blue)}
+        }
+        Button(onClick={add=true},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Blue)){Icon(Icons.Default.PersonAdd,null);Text(" ADD USER")}
+        if(notice.isNotBlank()) NoticeCard(notice)
+        SectionHeading("ACCOUNT REQUESTS",requests.count { it.status=="pending" }.toString()+" PENDING")
+        requests.forEach { q ->
+            Column(Modifier.fillMaxWidth().padding(bottom=8.dp).background(Color.White,RoundedCornerShape(15.dp)).padding(12.dp)) {
+                Text(q.name,color=Navy,fontWeight=FontWeight.Bold);Text(q.email+"  "+q.mobile,color=Muted,fontSize=10.sp);StatusPill(q.status)
+                if(q.status=="pending") Row {
+                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","approved").addOnSuccessListener{notice="Approved. Use ADD USER to create login.";refresh()}}){Text("APPROVE")}
+                    TextButton(onClick={db.collection("accountRequests").document(q.id).update("status","rejected").addOnSuccessListener{refresh()}){Text("REJECT")}
+                }
+            }
+        }
+        SectionHeading("REGISTERED USERS",users.size.toString()+" TOTAL")
+        users.forEach { u ->
+            Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(Color.White,RoundedCornerShape(16.dp)).border(1.dp,Color(0xFFE1E8F2),RoundedCornerShape(16.dp)).padding(13.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)){Text(u.name,color=Navy,fontWeight=FontWeight.Bold);Text(u.email,color=Muted,fontSize=10.sp)}
+                    Text(if(u.uid in online) "● ONLINE" else "○ OFFLINE",color=if(u.uid in online) Color(0xFF16834A) else Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                }
+                StatusPill(u.status)
+                Row {
+                    TextButton(onClick={target=u;edit=u.name}){Text("EDIT NAME")}
+                    TextButton(onClick={warn=u;wt="";wm="";enabled=true}){Text("WARNING ⚠️")}
+                }
+                Row {
+                    TextButton(onClick={invoke("setUserStatus",mapOf("uid" to u.uid,"status" to if(u.status=="active") "blocked" else "active"),"Access status updated.")}){Text(if(u.status=="active") "BLOCK ACCESS" else "UNBLOCK")}
+                    TextButton(onClick={invoke("setUserStatus",mapOf("uid" to u.uid,"status" to if(u.status=="suspended") "active" else "suspended"),"Suspension status updated.")}){Text(if(u.status=="suspended") "UNSUSPEND" else "SUSPEND")}
+                }
+                TextButton(onClick={invoke("deleteUser",mapOf("uid" to u.uid),"User permanently deleted.")}){Text("DELETE PERMANENTLY",color=Color.Red)}
+            }
+        }
+    }
+    if(add) AlertDialog(onDismissRequest={if(!busy)add=false},title={Text("ADD USER")},text={Column {
+        PayField("Full name",nm,{nm=it},Icons.Default.Person)
+        PayField("Email",em,{em=it},Icons.Default.Email,KeyboardType.Email)
+        SecurePasswordField(pw,{pw=it},false,{},"Password (6+ characters)")
+    }},confirmButton={TextButton(enabled=!busy,onClick={
+        if(nm.isBlank()||em.isBlank()||pw.length<6) notice="Enter name, email and password (minimum 6 characters)."
+        else invoke("createUser",mapOf("fullName" to nm.trim(),"email" to em.trim(),"password" to pw),"User account created."){add=false;nm="";em="";pw=""}
+    }){Text("CREATE")}},dismissButton={TextButton(onClick={add=false}){Text("CANCEL")}})
+    target?.let { u -> AlertDialog(onDismissRequest={target=null},title={Text("EDIT NAME")},text={OutlinedTextField(value=edit,onValueChange={edit=it},label={Text("Full name")})},confirmButton={TextButton(onClick={invoke("updateUserName",mapOf("uid" to u.uid,"fullName" to edit.trim()),"Name updated."){target=null}}){Text("SAVE")}},dismissButton={TextButton(onClick={target=null}){Text("CANCEL")}}) }
+    warn?.let { u -> AlertDialog(onDismissRequest={warn=null},title={Text("WARNING ⚠️")},text={Column {
+        Row(verticalAlignment=Alignment.CenterVertically){Text("Warning ON",Modifier.weight(1f));Switch(checked=enabled,onCheckedChange={enabled=it})}
+        OutlinedTextField(value=wt,onValueChange={wt=it},label={Text("Title")})
+        OutlinedTextField(value=wm,onValueChange={wm=it},label={Text("Message")},minLines=3)
+        Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=mode=="permanent",onClick={mode="permanent"});Text("Permanent");RadioButton(selected=mode=="temporary",onClick={mode="temporary"});Text("Temporary")}
+        if(mode=="temporary") OutlinedTextField(value=mins,onValueChange={mins=it.filter(Char::isDigit)},label={Text("Duration (minutes)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+    }},confirmButton={TextButton(onClick={
+        val duration=mins.toLongOrNull()?:60L
+        if(enabled&&(wt.isBlank()||wm.isBlank()||(mode=="temporary"&&duration<1))) notice="Complete warning details."
+        else invoke("setUserWarning",mapOf("uid" to u.uid,"enabled" to enabled,"title" to wt,"message" to wm,"mode" to mode,"durationMinutes" to duration),"Warning settings saved."){warn=null}
+    }){Text("SAVE")}},dismissButton={TextButton(onClick={warn=null}){Text("CANCEL")}}) }
 }
-
 @Composable
 private fun SectionHeading(title: String, trailing: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
