@@ -583,6 +583,7 @@ private fun PanelScreen(
     var showPicker by remember { mutableStateOf(false) }
     var panelWebViewRef by remember { mutableStateOf<WebView?>(null) }
     val latestDesktopMode = rememberUpdatedState(desktopMode)
+    val latestSelectedTab = rememberUpdatedState(selectedTab)
 
     // Consume Android Back while this browser tab is active so it never exits
     // to Login. Navigate only this WebView's own history when one exists.
@@ -675,7 +676,7 @@ private fun PanelScreen(
     DisposableEffect(lifecycleOwner, panelWebViewRef) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> if (selectedTab == 1) panelWebViewRef?.onResume()
+                Lifecycle.Event.ON_RESUME -> if (latestSelectedTab.value == 1) panelWebViewRef?.onResume()
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> panelWebViewRef?.onPause()
                 else -> Unit
             }
