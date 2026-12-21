@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.ProfileStore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -118,14 +119,17 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     var selectedTab by remember { mutableIntStateOf(1) }
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
     // Every tab receives a never-reused profile name. Closing a tab deletes that profile.
+    val devicePresets = listOf("Android Phone", "Android Tablet", "iPhone Safari", "Desktop Chrome")
     val tabProfiles = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "iprn_ig_${UUID.randomUUID()}")
     } }
-    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, "Android Phone") } }
+    val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, devicePresets.random()) } }
+    val tabDeviceIds = remember { mutableStateMapOf<Int, String>().apply {
+        put(1, UUID.randomUUID().toString().replace("-", "").take(12).uppercase())
+    } }
     var deviceMenu by remember { mutableStateOf(false) }
     val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
 
-    val devicePresets = listOf("Android Phone", "Android Tablet", "iPhone Safari", "Desktop Chrome")
     fun applyDevicePreset(view: WebView, preset: String) {
         val ua = when (preset) {
             "Android Tablet" -> "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -230,9 +234,11 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             webViews.values.toList().forEach { view -> view.stopLoading(); view.destroy() }
             webViews.clear()
             if (multiProfileSupported) tabProfiles.values.toSet().forEach { profile ->
-                runCatching { WebViewCompat.deleteProfile(profile) }
+                runCatching { ProfileStore.getInstance().deleteProfile(profile) }
             }
             tabProfiles.clear()
+            tabDevices.clear()
+            tabDeviceIds.clear()
         }
     }
 
@@ -289,9 +295,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                             webViews.remove(tab)?.let { it.stopLoading(); it.destroy() }
                             val oldProfile = tabProfiles.remove(tab)
                             if (oldProfile != null && multiProfileSupported) {
-                                runCatching { WebViewCompat.deleteProfile(oldProfile) }
+                                runCatching { ProfileStore.getInstance().deleteProfile(oldProfile) }
                             }
                             tabDevices.remove(tab)
+                            tabDeviceIds.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
                         }, modifier = Modifier.size(24.dp)) {
@@ -303,14 +310,15 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             if (tabs.size < IG_CREATE_MAX_TABS) IconButton(onClick = {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
-                tabDevices[next] = "Android Phone"
+                tabDevices[next] = devicePresets.random()
+                tabDeviceIds[next] = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
             }
             Box {
                 TextButton(onClick = { deviceMenu = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
-                    Text("DEVICE: ${tabDevices[selectedTab] ?: "Android Phone"}", color = Color(0xFFFFD36A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("DEVICE: ${tabDevices[selectedTab] ?: "Android Phone"}  ID: ${tabDeviceIds[selectedTab] ?: "—"}", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
                 DropdownMenu(expanded = deviceMenu, onDismissRequest = { deviceMenu = false }) {
                     devicePresets.forEach { preset ->
