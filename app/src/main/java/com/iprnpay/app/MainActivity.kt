@@ -579,6 +579,7 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
+                    if (selectedTab == 0) AdminClientChatSection(uid = currentUid, isAdmin = isAdmin)
                 }
             }
             if (isAdmin) {
