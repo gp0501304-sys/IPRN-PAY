@@ -154,7 +154,7 @@ private fun IprnPayApp() {
                                                     notice = "This account is not active or has no valid access role. Contact the administrator."
                                                 } else {
                                                     isAdmin = role == "admin"
-                                                    accountName = doc.getString("fullName") ?: user.email.orEmpty()
+                                                    accountName = doc.getString("fullName") ?: doc.getString("name") ?: user.email.orEmpty()
                                                     db.collection("presence").document(user.uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()))
                                                     warningListener?.remove()
                                                     warningListener = db.collection("userWarnings").document(user.uid).addSnapshotListener { warning, _ ->
