@@ -627,18 +627,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text("PROFILE: " + (tabPresets[selectedTab]?.title ?: "--"), color = Color(0xFFFFD36A),
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Spacer(Modifier.width(5.dp))
-            Text("DEVICE: " + (tabDetectedDevices[selectedTab] ?: "Detecting"), color = Color.White,
-                fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        Row(
-            Modifier.fillMaxWidth().background(Color(0xFF102D58)).padding(horizontal = 5.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = { showProfilePicker = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) { Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp) }
+            TextButton(onClick = { showProfilePicker = true },
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                Text("PROFILE", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
             TextButton(onClick = {
                 activeWebView?.evaluateJavascript(
                     "(function(){var n=navigator,s=screen;return JSON.stringify({userAgent:n.userAgent,platform:n.platform,language:n.language,languages:Array.from(n.languages||[]),screenWidth:s.width,screenHeight:s.height,viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,maxTouchPoints:n.maxTouchPoints||0});})()"
@@ -653,8 +645,8 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             .joinToString("\n")
                     }.getOrElse { "Could not read browser profile: $raw" }
                 }
-            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)) {
-                Text("DETECT", color = Color(0xFF8FE0C2), fontSize = 9.sp)
+            }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)) {
+                Text("DETECT", color = Color(0xFF8FE0C2), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
