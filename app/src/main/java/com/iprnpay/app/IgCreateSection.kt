@@ -128,10 +128,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         put(1, "iprn_ig_${UUID.randomUUID()}")
     } }
     val tabDevices = remember { mutableStateMapOf<Int, String>().apply { put(1, "Android Phone") } }
-    val tabDeviceIds = remember { mutableStateMapOf<Int, String>().apply {
-        put(1, UUID.randomUUID().toString().replace("-", "").take(12).uppercase())
+    val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
+        put(1, "Android Mobile")
     } }
-    var deviceMenu by remember { mutableStateOf(false) }
     val multiProfileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
 
     fun applyDevicePreset(view: WebView, preset: String) {
@@ -240,7 +239,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             }
             tabProfiles.clear()
             tabDevices.clear()
-            tabDeviceIds.clear()
+            tabDetectedDevices.clear()
         }
     }
 
@@ -307,7 +306,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                                 runCatching { ProfileStore.getInstance().deleteProfile(oldProfile) }
                             }
                             tabDevices.remove(tab)
-                            tabDeviceIds.remove(tab)
+                            tabDetectedDevices.remove(tab)
                             tabs.remove(tab)
                             if (selectedTab == tab) selectedTab = tabs.lastOrNull() ?: 1
                         }, modifier = Modifier.size(24.dp)) {
@@ -320,7 +319,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
                 tabDevices[next] = "Android Phone"
-                tabDeviceIds[next] = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
+                tabDetectedDevices[next] = "Android Mobile"
                 tabs.add(next); selectedTab = next
             }, modifier = Modifier.size(34.dp)) {
                 Icon(Icons.Default.Add, "Add fresh tab", tint = Color(0xFFFFD36A))
@@ -336,9 +335,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         }
         // Compact navigation controls are intentionally placed above the webpage only.
         Row(
-            Modifier.fillMaxWidth().background(Color(0xFF0B2448)).padding(horizontal = 6.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().background(Color(0xFF0B2448)).padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             IconButton(
                 onClick = { activeWebView?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
@@ -355,6 +354,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 enabled = activeWebView != null,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp)) }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "PROFILE: " + (tabProfiles[selectedTab]?.removePrefix("iprn_ig_")?.takeLast(8)?.uppercase() ?: "--"),
+                color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "DEVICE: " + (tabDetectedDevices[selectedTab] ?: "Detecting"),
+                color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
         }
         if (!multiProfileSupported) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
@@ -377,6 +388,20 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                                 webViewClient = object : WebViewClient() {
                                     override fun onPageFinished(view: WebView, url: String?) {
                                         super.onPageFinished(view, url)
+                                        view.evaluateJavascript("(function(){return navigator.userAgent;})()") { raw ->
+                                            val userAgent = runCatching {
+                                                org.json.JSONTokener(raw).nextValue() as? String
+                                            }.getOrNull().orEmpty()
+                                            val androidVersion = Regex("Android\\s+([0-9.]+)", RegexOption.IGNORE_CASE)
+                                                .find(userAgent)?.groupValues?.getOrNull(1)
+                                            tabDetectedDevices[tab] = when {
+                                                androidVersion != null -> "Android $androidVersion Mobile"
+                                                userAgent.contains("Android", true) -> "Android Mobile"
+                                                userAgent.contains("iPhone", true) -> "iPhone"
+                                                userAgent.contains("iPad", true) -> "iPad"
+                                                else -> "Mobile"
+                                            }
+                                        }
                                         navigationRevision++
                                     }
                                 }
