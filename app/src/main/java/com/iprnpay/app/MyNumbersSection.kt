@@ -383,7 +383,7 @@ internal fun MyNumbersSection(uid: String) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
                             country = saved.country; smsFilter = saved.sms
-                            page = 0; showSavedFilters = false
+                            showSavedFilters = false
                         }, modifier = Modifier.weight(1f)) { Text(saved.name) }
                         TextButton(onClick = {
                             savedFiltersRef.document(saved.id).delete()
