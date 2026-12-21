@@ -11,6 +11,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow create, update, delete: if isAdmin();
+
+      // Private My Numbers annotations are isolated to their owning account.
+      match /myNumbersData/{numberId} {
+        allow read, create, update, delete: if signedIn() && request.auth.uid == userId;
+      }
     }
     match /presence/{userId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == userId);
