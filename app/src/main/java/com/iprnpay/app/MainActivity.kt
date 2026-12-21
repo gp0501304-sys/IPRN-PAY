@@ -1337,10 +1337,15 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                         }.orEmpty()
                         val title = if (selectedTab == 3)
                             field("number", "phone_number", "phone", "mobile", "msisdn").ifBlank { "Number record ${i + 1}" }
-                        else field("sender", "from", "number", "phone").ifBlank { "Message ${i + 1}" }
+                        else field("recipient", "to", "phone_number", "number", "phone", "mobile", "msisdn", "sender", "from")
+                            .ifBlank { "Message ${i + 1}" }
                         val detail = if (selectedTab == 3)
                             listOf(field("country", "country_name"), field("service", "name"), field("status")).filter { it.isNotBlank() }.joinToString(" • ")
-                        else listOf(field("message", "body", "text", "content"), field("created_at", "date", "received_at")).filter { it.isNotBlank() }.joinToString(" • ")
+                        else listOf(
+                            field("message", "body", "text", "content"),
+                            field("created_at", "date", "received_at"),
+                            field("sender", "from").takeIf { it.isNotBlank() && it != title }?.let { "From: $it" }.orEmpty()
+                        ).filter { it.isNotBlank() }.joinToString(" • ")
                         parsed.add(title to detail)
                     }
                     records = parsed
