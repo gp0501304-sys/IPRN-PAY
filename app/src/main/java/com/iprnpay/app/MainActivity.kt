@@ -675,7 +675,7 @@ private fun PanelScreen(
                 CefriumBrowser.createWithSurface(activity, CefriumProfile.get(profileName)).apply {
                     configurePanelChromium(this, desktopMode)
                     setOnLoadingStateChangedListener { loading, _, _ ->
-                        if (!loading && !isClosed && desktopMode) {
+                        if (!loading && !isClosed() && latestDesktopMode.value) {
                             val desktopViewportScript = """
                                 (function() {
                                     var meta = document.querySelector('meta[name="viewport"]');
@@ -888,7 +888,7 @@ private fun PanelScreen(
                         val nextMode = !desktopMode
                         onDesktopModeChange(nextMode)
                         chromiumBrowserRef?.let { browser ->
-                            if (!browser.isClosed) configurePanelChromium(browser, nextMode)
+                            if (!browser.isClosed()) configurePanelChromium(browser, nextMode)
                             // AndroidView.update reloads once after the persisted mode changes.
                         }
                     },
