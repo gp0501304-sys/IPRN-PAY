@@ -355,12 +355,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         ) {
             IconButton(
                 onClick = { activeWebView?.let { if (it.canGoBack()) it.goBack() }; navigationRevision++ },
-                enabled = activeWebView?.canGoBack() == true,
+                enabled = navigationRevision >= 0 && activeWebView?.canGoBack() == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowBack, "Previous page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
                 onClick = { activeWebView?.let { if (it.canGoForward()) it.goForward() }; navigationRevision++ },
-                enabled = activeWebView?.canGoForward() == true,
+                enabled = navigationRevision >= 0 && activeWebView?.canGoForward() == true,
                 modifier = Modifier.size(28.dp)
             ) { Icon(Icons.Default.ArrowForward, "Forward page", tint = Color.White, modifier = Modifier.size(15.dp)) }
             IconButton(
