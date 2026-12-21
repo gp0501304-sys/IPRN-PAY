@@ -321,22 +321,21 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
     DisposableEffect(Unit) { onDispose { tabs.forEach { it.web.stopLoading(); it.web.destroy() } } }
 
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F5FB))) {
-        Row(Modifier.fillMaxWidth().background(IgNavy).padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("MY IG CREATE",color=Color.White,fontWeight=FontWeight.ExtraBold,fontSize=16.sp,modifier=Modifier.weight(1f))
-            Text("10 TABS",color=IgGold,fontWeight=FontWeight.Bold,fontSize=10.sp)
+        Row(Modifier.fillMaxWidth().background(IgNavy).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("GORU IG CREATE",color=Color.White,fontWeight=FontWeight.ExtraBold,fontSize=15.sp,modifier=Modifier.weight(1f))
+            Text("10 TABS",color=IgGold,fontWeight=FontWeight.Bold,fontSize=9.sp)
             Box {
-                IconButton(onClick={menuOpen=true}) { Icon(Icons.Default.MoreVert,"More options",tint=Color.White) }
+                IconButton(onClick={menuOpen=true},modifier=Modifier.size(34.dp)) { Icon(Icons.Default.MoreVert,"More options",tint=Color.White) }
                 DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
                     DropdownMenuItem(text={Text("Browser profile")},onClick={menuOpen=false; presetDialog=true})
                     DropdownMenuItem(text={Text("Rotate viewport")},onClick={
                         menuOpen=false
-                        val t=tabs.getOrNull(active)
-                        if(t!=null) {
-                    val p=t.preset.copy(width=t.preset.height,height=t.preset.width)
-                    val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME)
-                    t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw)
-                    profileInfo=p.title+" • "+p.label+" • ID "+t.profile.takeLast(8)
-                }
+                        tabs.getOrNull(active)?.let { t ->
+                            val p=t.preset.copy(width=t.preset.height,height=t.preset.width)
+                            val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME)
+                            t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw)
+                            profileInfo=p.title+" • "+p.label+" • ID "+t.profile.takeLast(8)
+                        }
                     })
                     DropdownMenuItem(text={Text("Reset this tab's data")},onClick={
                         menuOpen=false
@@ -387,25 +386,32 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 }
             }
         }
-        if(announcementEnabled && announcement.isNotBlank()) Text(announcement,color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold,
-            modifier=Modifier.fillMaxWidth().background(Color(0xFF583A91)).padding(horizontal=9.dp,vertical=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
-        Text(profileInfo,color=Color(0xFFDAE9FF),fontSize=9.sp,fontWeight=FontWeight.Bold,
+        Row(Modifier.fillMaxWidth().background(Color(0xFF49318A)).padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("PROXY FOR RECEIVE OTP",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,modifier=Modifier.weight(1f))
+            Text("BUY PROXY FROM",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://play.google.com/store/search?q=proxy&c=apps"))) } catch (_:Exception) { notice="Could not open proxy options." }
+            }.padding(horizontal=5.dp,vertical=4.dp))
+            Text("🧰",fontSize=15.sp)
+        }
+        if(announcementEnabled && announcement.isNotBlank()) Text(announcement,color=Color.White,fontSize=10.sp,fontWeight=FontWeight.SemiBold,
+            modifier=Modifier.fillMaxWidth().background(Color(0xFF583A91)).padding(horizontal=9.dp,vertical=4.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(profileInfo,color=Color(0xFFDAE9FF),fontSize=8.sp,fontWeight=FontWeight.Bold,
             modifier=Modifier.fillMaxWidth().background(Color(0xFF123B77)).padding(horizontal=9.dp,vertical=3.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
-        Row(Modifier.fillMaxWidth().background(Color(0xFF102C57)).horizontalScroll(rememberScrollState()).padding(4.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF102C57)).horizontalScroll(rememberScrollState()).padding(3.dp),verticalAlignment=Alignment.CenterVertically) {
             tabs.forEachIndexed { i,t ->
-                Row(Modifier.padding(end=4.dp).background(if(i==active) Color(0xFF168BC8) else Color(0xFF354E78),RoundedCornerShape(7.dp)),verticalAlignment=Alignment.CenterVertically) {
-                    Text("TAB " + (i+1),color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { active=i }.padding(horizontal=9.dp,vertical=8.dp))
-                    Text("×",color=Color(0xFFFFB6C1),fontSize=16.sp,modifier=Modifier.clickable {
+                Row(Modifier.padding(end=4.dp).background(if(i==active) Color(0xFF168BC8) else Color(0xFF354E78),RoundedCornerShape(6.dp)),verticalAlignment=Alignment.CenterVertically) {
+                    Text("TAB "+(i+1),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { active=i }.padding(horizontal=8.dp,vertical=6.dp))
+                    Text("×",color=Color(0xFFFFB6C1),fontSize=14.sp,modifier=Modifier.clickable {
                         if(tabs.size>1) { t.web.destroy(); tabs.removeAt(i); active=active.coerceAtMost(tabs.lastIndex) }
-                    }.padding(horizontal=6.dp))
+                    }.padding(horizontal=5.dp))
                 }
             }
-            Text("+",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { addTab() }.padding(horizontal=10.dp,vertical=2.dp))
+            Text("+",color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { addTab() }.padding(horizontal=9.dp,vertical=1.dp))
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF123B77)).padding(horizontal=6.dp,vertical=1.dp),verticalAlignment=Alignment.CenterVertically) {
-            IconButton(onClick={tabs.getOrNull(active)?.web?.let { if(it.canGoBack()) it.goBack() }}) { Icon(Icons.Default.ArrowBack,null,tint=Color.White) }
-            IconButton(onClick={tabs.getOrNull(active)?.web?.let { if(it.canGoForward()) it.goForward() }}) { Icon(Icons.Default.ArrowForward,null,tint=Color.White) }
-            IconButton(onClick={tabs.getOrNull(active)?.web?.reload()}) { Icon(Icons.Default.Refresh,null,tint=Color.White) }
+        Row(Modifier.fillMaxWidth().background(Color(0xFF123B77)).padding(horizontal=5.dp,vertical=0.dp),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick={tabs.getOrNull(active)?.web?.let { if(it.canGoBack()) it.goBack() }},modifier=Modifier.size(34.dp)) { Icon(Icons.Default.ArrowBack,null,tint=Color.White) }
+            IconButton(onClick={tabs.getOrNull(active)?.web?.let { if(it.canGoForward()) it.goForward() }},modifier=Modifier.size(34.dp)) { Icon(Icons.Default.ArrowForward,null,tint=Color.White) }
+            IconButton(onClick={tabs.getOrNull(active)?.web?.reload()},modifier=Modifier.size(34.dp)) { Icon(Icons.Default.Refresh,null,tint=Color.White) }
             Spacer(Modifier.weight(1f))
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.White)) {
@@ -414,36 +420,28 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF0D2D58)).padding(horizontal=5.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f).background(Color(0xFF155B9D),RoundedCornerShape(7.dp)).padding(horizontal=7.dp,vertical=5.dp)) {
-                Text("MY NUMBER",color=Color(0xFFDAE9FF),fontSize=8.sp,fontWeight=FontWeight.Bold)
+                Text("PHONE NUMBER",color=Color(0xFFDAE9FF),fontSize=8.sp,fontWeight=FontWeight.Bold)
                 Text(numberRows.getOrNull(selectedNumber)?.second ?: if(loadingNumbers) "Loading…" else "No visible number",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.ExtraBold,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("NEXT",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
-                val filtered=numberRows.filter { countryFilter=="All countries" || it.first.equals(countryFilter,true) }
-                if(filtered.isNotEmpty()) {
-                    val next=filtered.indexOfFirst { it.second==numberRows.getOrNull(selectedNumber)?.second }
-                    val target=filtered[(next+1).mod(filtered.size)]
-                    selectedNumber=numberRows.indexOfFirst { it.second==target.second }.coerceAtLeast(0)
-                }
-            })
+                        val filtered=numberRows.filter { countryFilter=="All countries" || it.first.equals(countryFilter,true) }
+                        if(filtered.isNotEmpty()) {
+                            val next=filtered.indexOfFirst { it.second==numberRows.getOrNull(selectedNumber)?.second }
+                            val target=filtered[(next+1).mod(filtered.size)]
+                            selectedNumber=numberRows.indexOfFirst { it.second==target.second }.coerceAtLeast(0)
+                        }
+                    })
                     Spacer(Modifier.width(10.dp))
                     Text("COPY",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
                         numberRows.getOrNull(selectedNumber)?.second?.let { n -> val cm=context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; cm.setPrimaryClip(android.content.ClipData.newPlainText("Phone number",n)) }
                     })
                     Spacer(Modifier.width(10.dp))
-                    Text("NOTE",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
-                        val n=numberRows.getOrNull(selectedNumber)?.second
-                        if(n!=null) scope.launch {
-                            try { val doc=db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n)).get(Source.CACHE).awaitCompat(); noteText=doc.getString("note").orEmpty() }
-                            catch (_:Exception) { noteText="" }
-                            noteDialog=true
-                        }
-                    })
                     Text("HIDE",color=Color(0xFFFFC0C0),fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
                         val n=numberRows.getOrNull(selectedNumber)?.second
                         if(n!=null) db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n))
                             .set(mapOf("hidden" to true,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
                             .addOnSuccessListener {
-                                hiddenRows=hiddenRows + numberRows[selectedNumber]
+                                hiddenRows=hiddenRows+numberRows[selectedNumber]
                                 numberRows=numberRows.filterNot { it.second==n }
                                 selectedNumber=selectedNumber.coerceIn(0,(numberRows.size-1).coerceAtLeast(0))
                                 notice="Number hidden."
@@ -463,7 +461,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF0D2D58)).padding(horizontal=6.dp,vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF0D2D58)).padding(horizontal=5.dp,vertical=2.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
             Text(if(showHidden) "HIDDEN NUMBERS ("+hiddenRows.size+")" else "VISIBLE NUMBERS ("+numberRows.size+")",color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold,
                 modifier=Modifier.clickable { showHidden=!showHidden }.padding(4.dp))
             Box {
@@ -481,14 +479,39 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
             }
             Text("REFRESH",color=IgGold,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { loadNumbers() }.padding(4.dp))
         }
-        if(showHidden && hiddenRows.isNotEmpty()) Row(Modifier.fillMaxWidth().background(Color(0xFFEAF1FC)).padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(hiddenRows.first().second,color=IgNavy,fontSize=10.sp,modifier=Modifier.weight(1f))
-            Text("UNHIDE",color=IgBlue,fontSize=9.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
-                val n=hiddenRows.first().second
-                db.collection("users").document(uid).collection("myNumbersData").document(numberDocId(n))
-                    .set(mapOf("hidden" to false,"updatedAt" to FieldValue.serverTimestamp()),SetOptions.merge())
-                    .addOnSuccessListener { numberRows=numberRows+hiddenRows.first(); hiddenRows=hiddenRows.drop(1); notice="Number unhidden." }
-            }.padding(5.dp))
+        Row(Modifier.fillMaxWidth().background(Color(0xFF075B8C)).padding(horizontal=3.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+            Text("PROFILE",color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable { presetDialog=true }.padding(horizontal=3.dp,vertical=5.dp))
+            Text("RESET DATA",color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                tabs.getOrNull(active)?.let { t ->
+                    try {
+                        val profile=ProfileStore.getInstance().getProfile(t.profile)
+                        profile?.cookieManager?.removeAllCookies(null); profile?.cookieManager?.flush()
+                        profile?.webStorage?.deleteAllData()
+                        t.web.clearCache(true); t.web.clearHistory(); t.web.clearFormData(); t.web.loadUrl(IG_HOME)
+                        notice="This tab's browser data reset."
+                    } catch(e:Exception) { notice=e.localizedMessage ?: "Reset failed." }
+                }
+            }.padding(horizontal=3.dp,vertical=5.dp))
+            Text("ZOOM",color=IgGold,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                tabs.getOrNull(active)?.web?.let { it.settings.textZoom=if(it.settings.textZoom>=125) 100 else 125; notice="Page text zoom: "+it.settings.textZoom+"%." }
+            }.padding(horizontal=3.dp,vertical=5.dp))
+            Text("ROTATE",color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                tabs.getOrNull(active)?.let { t ->
+                    val p=t.preset.copy(width=t.preset.height,height=t.preset.width)
+                    val nw=createWeb(t.profile,p,t.web.url ?: IG_HOME)
+                    t.web.destroy(); tabs[active]=t.copy(preset=p,web=nw)
+                    profileInfo=p.title+" • "+p.label+" • ID "+t.profile.takeLast(8)
+                }
+            }.padding(horizontal=3.dp,vertical=5.dp))
+            Text("DETECT",color=Color.White,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                tabs.getOrNull(active)?.web?.evaluateJavascript("(function(){return JSON.stringify({userAgent:navigator.userAgent,language:navigator.language,screen:[screen.width,screen.height],viewport:[innerWidth,innerHeight],timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})})()") { notice=it ?: "No report returned." }
+            }.padding(horizontal=3.dp,vertical=5.dp))
+            Text("PROXY",color=IgGold,fontSize=8.sp,fontWeight=FontWeight.Bold,modifier=Modifier.clickable {
+                try {
+                    val intent=context.packageManager.getLaunchIntentForPackage("com.realproxy.connect")
+                    if(intent!=null) context.startActivity(intent) else notice="REAL PROXY is not installed."
+                } catch (_:Exception) { notice="Could not open REAL PROXY." }
+            }.padding(horizontal=3.dp,vertical=5.dp))
         }
         if(notice.isNotBlank()) Text(notice,color=IgMuted,fontSize=9.sp,modifier=Modifier.fillMaxWidth().background(Color.White).padding(4.dp),maxLines=2)
     }
