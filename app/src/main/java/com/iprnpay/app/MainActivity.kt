@@ -42,6 +42,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.DocumentSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -155,17 +156,17 @@ private fun IprnPayApp() {
             onDispose { }
         } else {
             updateCheckComplete = false
-            val registration = db.collection("appUpdates").document("current")
+            val registration = db.collection("appSettings").document("panel")
                 .addSnapshotListener { snapshot, error ->
                     updateCheckComplete = true
                     if (error == null && snapshot != null && snapshot.exists()) {
                         appUpdateInfo = AppUpdateInfo(
-                            versionCode = snapshot.getLong("versionCode") ?: 0L,
-                            versionName = snapshot.getString("versionName") ?: "New version",
-                            apkUrl = snapshot.getString("apkUrl") ?: "",
-                            releaseNotes = snapshot.getString("releaseNotes") ?: "",
-                            mandatory = snapshot.getBoolean("mandatory") == true,
-                            enabled = snapshot.getBoolean("enabled") == true
+                            versionCode = snapshot.getLong("updateVersionCode") ?: 0L,
+                            versionName = snapshot.getString("updateVersionName") ?: "New version",
+                            apkUrl = snapshot.getString("updateApkUrl") ?: "",
+                            releaseNotes = snapshot.getString("updateReleaseNotes") ?: "",
+                            mandatory = snapshot.getBoolean("updateMandatory") == true,
+                            enabled = snapshot.getBoolean("updateEnabled") == true
                         )
                     } else if (snapshot == null || !snapshot.exists()) {
                         appUpdateInfo = null
@@ -746,7 +747,7 @@ private fun PanelScreen(
                                 if (makeDefaultOnAdd) {
                                     val batch = db.batch()
                                     sites.forEach { old -> batch.update(db.collection("panelWebsites").document(old.id), "isDefault", false) }
-                                    batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to clean, "defaultName" to siteName.trim().uppercase()))
+                                    batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to clean, "defaultName" to siteName.trim().uppercase()), SetOptions.merge())
                                     batch.update(created, "isDefault", true)
                                     batch.commit().addOnSuccessListener {
                                         notice = "WEBSITE ADDED AND SET AS DEFAULT"
@@ -796,7 +797,7 @@ private fun PanelScreen(
                             TextButton(onClick = {
                                 val batch = db.batch()
                                 sites.forEach { item -> batch.update(db.collection("panelWebsites").document(item.id), "isDefault", item.id == site.id) }
-                                batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to site.url, "defaultName" to site.name))
+                                batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to site.url, "defaultName" to site.name), SetOptions.merge())
                                 batch.commit().addOnSuccessListener { notice = "DEFAULT WEBSITE UPDATED"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
                             }) { Text("MAKE DEFAULT", fontSize = 9.sp) }
