@@ -8,6 +8,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Send
@@ -18,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +44,17 @@ private data class PrivateChatMessage(
 )
 
 @Composable
+private fun ChatIncomingIndicator() {
+    val motion = rememberInfiniteTransition(label = "incoming-chat-motion")
+    val angle by motion.animateFloat(-13f, 13f, infiniteRepeatable(tween(170), RepeatMode.Reverse), label = "shake")
+    val scale by motion.animateFloat(0.88f, 1.12f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "pulse")
+    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.NotificationsActive, contentDescription = "New incoming message", tint = Color(0xFFFF6B35),
+            modifier = Modifier.size(23.dp).graphicsLayer(rotationZ = angle, scaleX = scale, scaleY = scale))
+    }
+}
+
+@Composable
 fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
     var expanded by rememberSaveable(uid) { mutableStateOf(false) }
     var clients by remember { mutableStateOf<List<ChatClient>>(emptyList()) }
@@ -46,6 +63,8 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
     var loading by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("") }
+    var hasUnread by remember(uid) { mutableStateOf(false) }
+    var unreadClients by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     val firestore = remember { FirebaseFirestore.getInstance() }
 
     LaunchedEffect(uid, isAdmin) {
@@ -80,6 +99,37 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                     loading = false
                     if (admin == null) notice = "Admin support is not configured yet."
                 }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Could not connect to admin support." }
+            }
+        }
+    }
+
+    DisposableEffect(uid, isAdmin, admin?.uid) {
+        if (isAdmin) {
+            val registration = firestore.collection("privateChats").whereArrayContains("participants", uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null) {
+                        val unread = snapshot?.documents.orEmpty().filter { doc ->
+                            (doc.get("unreadFor") as? List<*>)?.contains(uid) == true
+                        }.mapNotNull { doc ->
+                            (doc.get("participants") as? List<*>)?.filterIsInstance<String>()?.firstOrNull { it != uid }
+                        }.toSet()
+                        unreadClients = unread
+                        hasUnread = unread.isNotEmpty()
+                    }
+                }
+            onDispose { registration.remove() }
+        } else {
+            val adminUid = admin?.uid
+            if (adminUid.isNullOrBlank()) {
+                hasUnread = false
+                onDispose { }
+            } else {
+                val threadId = listOf(uid, adminUid).sorted().joinToString("_")
+                val registration = firestore.collection("privateChats").document(threadId)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error == null) hasUnread = (snapshot?.get("unreadFor") as? List<*>)?.contains(uid) == true
+                    }
+                onDispose { registration.remove() }
             }
         }
     }
@@ -121,6 +171,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                 Text(if (isAdmin) "CLIENT SUPPORT" else "PRIVATE SUPPORT", color = ChatNavy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                 Text(if (isAdmin) "Start or continue a private client conversation" else "Chat privately with the IPRN PAY admin", color = ChatMuted, fontSize = 11.sp)
             }
+            if (hasUnread) ChatIncomingIndicator()
         }
         if (selected != null || (!isAdmin && admin != null && expanded)) {
             val peer = selected ?: admin
@@ -133,7 +184,10 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                 colors = ButtonDefaults.buttonColors(containerColor = ChatBlue),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text(if (loading) "CONNECTING…" else "MESSAGE ADMIN", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Text(if (loading) "CONNECTING…" else "MESSAGE ADMIN", fontWeight = FontWeight.Bold)
+                    if (hasUnread) { Spacer(Modifier.width(8.dp)); ChatIncomingIndicator() }
+                }
             }
             if (loading && admin == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
@@ -142,7 +196,12 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = ChatBlue),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("ADD CLIENT MESSAGES", fontWeight = FontWeight.Bold) }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Text("ADD CLIENT MESSAGES", fontWeight = FontWeight.Bold)
+                    if (hasUnread) { Spacer(Modifier.width(8.dp)); ChatIncomingIndicator() }
+                }
+            }
             if (expanded) {
                 OutlinedTextField(value = filter, onValueChange = { filter = it }, modifier = Modifier.fillMaxWidth(),
                     singleLine = true, label = { Text("Search client name or email") })
@@ -158,6 +217,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                                 Text(client.name, color = ChatNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text(client.email.ifBlank { client.uid }, color = ChatMuted, fontSize = 10.sp)
                             }
+                            if (client.uid in unreadClients) ChatIncomingIndicator()
                             Text("OPEN CHAT  ›", color = ChatBlue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                     }
@@ -179,6 +239,8 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
     var error by remember { mutableStateOf("") }
 
     DisposableEffect(threadId) {
+        firestore.collection("privateChats").document(threadId)
+            .update("unreadFor", com.google.firebase.firestore.FieldValue.arrayRemove(currentUid))
         val registration: ListenerRegistration = firestore.collection("privateChats").document(threadId)
             .collection("messages").orderBy("createdAt").limit(100)
             .addSnapshotListener { snapshot, issue ->
@@ -243,7 +305,8 @@ private fun PrivateChatConversation(currentUid: String, peer: ChatClient, curren
                     sending = true; error = ""
                     val chat = firestore.collection("privateChats").document(threadId)
                     chat.set(mapOf("participants" to participants, "updatedAt" to FieldValue.serverTimestamp(),
-                        "lastMessage" to body), com.google.firebase.firestore.SetOptions.merge())
+                        "lastMessage" to body, "lastSenderUid" to currentUid, "unreadFor" to listOf(peer.uid)),
+                        com.google.firebase.firestore.SetOptions.merge())
                         .addOnSuccessListener {
                             chat.collection("messages").add(mapOf("senderUid" to currentUid,
                                 "senderName" to currentLabel, "text" to body,
