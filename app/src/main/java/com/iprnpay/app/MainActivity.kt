@@ -1274,14 +1274,27 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                 }
             }
         } else {
-            Text(if (selectedTab == 3) "MY NUMBERS" else "MY MESSAGES", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-            if (token.isBlank() && loaded) Text("Connect your Phonyva API in the ME tab to load this section.", color = Muted, fontSize = 12.sp)
+            Text(if (selectedTab == 3) "MY NUMBERS" else "MY MESSAGES", color = Navy, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+            if (token.isBlank() && loaded) Text("Connect your Phonyva API in the ME tab to load this section.", color = Muted, fontSize = 13.sp)
             else if (busy && records.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (records.isEmpty()) Text("No records loaded yet.", color = Muted, fontSize = 12.sp)
-            else records.forEach { item ->
-                Column(Modifier.fillMaxWidth().background(Color(0xFFF2F6FC), RoundedCornerShape(12.dp)).padding(11.dp)) {
-                    Text(item.first, color = Navy, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    if (item.second.isNotBlank()) Text(item.second, color = Muted, fontSize = 10.sp)
+            else if (records.isEmpty()) Text("No records loaded yet.", color = Muted, fontSize = 13.sp)
+            else records.forEachIndexed { index, item ->
+                val cardColors = if (selectedTab == 3) {
+                    listOf(Color(0xFF081B38), Color(0xFF124A80), Color(0xFF176078))
+                } else when (index % 3) {
+                    0 -> listOf(Color(0xFF21143D), Color(0xFF49306D), Color(0xFF263B70))
+                    1 -> listOf(Color(0xFF102A46), Color(0xFF174F69), Color(0xFF245078))
+                    else -> listOf(Color(0xFF302044), Color(0xFF56345D), Color(0xFF263D68))
+                }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Brush.linearGradient(cardColors), RoundedCornerShape(17.dp))
+                        .border(1.dp, if (selectedTab == 3) Color(0xFF69C4E8) else Color(0xFF9B80D4), RoundedCornerShape(17.dp))
+                        .padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(item.first, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    if (item.second.isNotBlank()) Text(item.second, color = Color(0xFFE4E8FF), fontSize = 13.sp, lineHeight = 19.sp)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
