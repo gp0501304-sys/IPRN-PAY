@@ -1236,7 +1236,7 @@ private fun UsersScreen(onBack: () -> Unit) {
                         }
                         warningRef.get(Source.CACHE).addOnSuccessListener { cached ->
                             if (cached.exists()) applySavedWarning(cached)
-                            else warningRef.get(Source.SERVER).addOnSuccessListener(::applySavedWarning)
+                            else warningRef.get(Source.SERVER).addOnSuccessListener { applySavedWarning(it) }
                         }.addOnFailureListener {
                             warningRef.get(Source.SERVER).addOnSuccessListener(::applySavedWarning)
                         }
@@ -1427,7 +1427,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
             .addOnSuccessListener { cached ->
                 if (cached.exists()) applyConfig(cached)
                 else db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER)
-                    .addOnSuccessListener(::applyConfig)
+                    .addOnSuccessListener { applyConfig(it) }
                     .addOnFailureListener {
                         loaded = true
                         message = it.localizedMessage ?: "Could not load saved API configuration."
@@ -1435,7 +1435,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
             }
             .addOnFailureListener {
                 db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER)
-                    .addOnSuccessListener(::applyConfig)
+                    .addOnSuccessListener { applyConfig(it) }
                     .addOnFailureListener { error ->
                         loaded = true
                         message = error.localizedMessage ?: "Could not load saved API configuration."
@@ -1876,7 +1876,7 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                 }
                 val configRef = db.collection("privateClientApiConfigs").document(client.uid)
                 if (source == Source.SERVER) {
-                    configRef.get(Source.SERVER).addOnSuccessListener(::applyConfig)
+                    configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
                         .addOnFailureListener {
                             balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
                             completed += 1
@@ -1885,14 +1885,14 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                 } else {
                     configRef.get(Source.CACHE).addOnSuccessListener { cached ->
                         if (cached.exists()) applyConfig(cached)
-                        else configRef.get(Source.SERVER).addOnSuccessListener(::applyConfig)
+                        else configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
                             .addOnFailureListener {
                                 balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
                                 completed += 1
                                 if (completed == targets.size) refreshing = false
                             }
                     }.addOnFailureListener {
-                        configRef.get(Source.SERVER).addOnSuccessListener(::applyConfig)
+                        configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
                             .addOnFailureListener {
                                 balances = balances + (client.uid to "API CONFIG UNAVAILABLE")
                                 completed += 1
@@ -1920,7 +1920,7 @@ private fun AdminClientPaymentsDashboard(requests: List<WithdrawalRecord>, onNot
                 clients = loaded
                 loading = false
                 if (source == Source.CACHE && snapshot.isEmpty()) loadClients(Source.SERVER)
-                else refreshBalances(loaded, source)
+                else refreshBalances(loaded, Source.CACHE)
             }
             .addOnFailureListener { error ->
                 loading = false
