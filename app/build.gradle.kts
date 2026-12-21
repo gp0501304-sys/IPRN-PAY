@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseKeystorePath = System.getenv("IPRN_KEYSTORE_FILE")
+val releaseKeystorePassword = System.getenv("IPRN_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("IPRN_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("IPRN_KEY_PASSWORD")
+
 android {
     namespace = "com.iprnpay.app"
     compileSdk = 35
@@ -12,8 +17,32 @@ android {
         applicationId = "com.iprnpay.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(requireNotNull(releaseKeystorePath) {
+                "IPRN_KEYSTORE_FILE environment variable is required"
+            })
+            storePassword = requireNotNull(releaseKeystorePassword) {
+                "IPRN_KEYSTORE_PASSWORD environment variable is required"
+            }
+            keyAlias = requireNotNull(releaseKeyAlias) {
+                "IPRN_KEY_ALIAS environment variable is required"
+            }
+            keyPassword = requireNotNull(releaseKeyPassword) {
+                "IPRN_KEY_PASSWORD environment variable is required"
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures { compose = true }
