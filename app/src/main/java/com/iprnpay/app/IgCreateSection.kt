@@ -541,17 +541,33 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             while (true) {
                 try {
                     val root = igGet(token, "sms?limit=100")
-                    val data = root.optJSONArray("data") ?: org.json.JSONArray()
+                    val data = root.optJSONArray("data")
+                        ?: root.optJSONObject("data")?.optJSONArray("data")
+                        ?: org.json.JSONArray()
                     var match = ""
+                    val targetDigits = current.number.filter(Char::isDigit)
+                    val targetSuffix = targetDigits.takeLast(7)
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
-                        fun field(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
-                            item.optString(k).takeIf { it.isNotBlank() && it != "null" }
-                        }.orEmpty()
-                        val candidates = listOf(field("sender", "from", "number", "phone", "recipient", "phone_number", "msisdn"))
-                        if (candidates.none { it.filter(Char::isDigit).takeLast(7) == current.number.filter(Char::isDigit).takeLast(7) }) continue
-                        val message = field("message", "body", "text", "content")
-                        val code = Regex("(?<!\\d)\\d{4,8}(?!\\d)").find(message)?.value
+                        val nested = item.optJSONObject("data")
+                        fun values(vararg keys: String): List<String> = keys.mapNotNull { key ->
+                            sequenceOf(item, nested).filterNotNull()
+                                .map { it.optString(key) }
+                                .firstOrNull { it.isNotBlank() && it != "null" }
+                        }
+                        val phoneCandidates = values(
+                            "recipient", "to", "phone_number", "phone", "number",
+                            "mobile", "msisdn", "receiver", "destination"
+                        )
+                        val matchesNumber = targetSuffix.length >= 7 && phoneCandidates.any { candidate ->
+                            val digits = candidate.filter(Char::isDigit)
+                            digits.length >= 7 && (digits.takeLast(7) == targetSuffix || targetDigits.endsWith(digits.takeLast(7)))
+                        }
+                        if (!matchesNumber) continue
+                        val message = values("message", "body", "text", "content", "sms", "message_text").joinToString(" ")
+                        val explicitCode = values("otp", "code", "verification_code", "verificationCode", "sms_code")
+                            .firstNotNullOfOrNull { Regex("(?<!\\d)\\d{4,8}(?!\\d)").find(it)?.value }
+                        val code = explicitCode ?: Regex("(?<!\\d)\\d{4,8}(?!\\d)").find(message)?.value
                         if (code != null) { match = code; break }
                     }
                     otp = match
