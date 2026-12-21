@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.DocumentSnapshot
 import kotlinx.coroutines.delay
 
 private val Navy = Color(0xFF071A3D)
@@ -49,20 +51,29 @@ private val Gold = Color(0xFFFFC857)
 private val Pale = Color(0xFFF2F5FB)
 private val Muted = Color(0xFF71809A)
 private val auth by lazy { FirebaseAuth.getInstance() }
+// Firestore Android keeps a persistent on-device disk cache by default.
+// Cache-first screens use Source.CACHE; manual refreshes use Source.SERVER.
 private val db by lazy { FirebaseFirestore.getInstance() }
 
 class MainActivity : ComponentActivity() {
+    private var lastPresenceState: Boolean? = null
+
+    private fun updatePresence(online: Boolean) {
+        val uid = auth.currentUser?.uid ?: return
+        if (lastPresenceState == online) return
+        lastPresenceState = online
+        db.collection("presence").document(uid).set(
+            mapOf("online" to online, "lastSeen" to FieldValue.serverTimestamp())
+        )
+    }
+
     override fun onStart() {
         super.onStart()
-        auth.currentUser?.uid?.let { uid ->
-            db.collection("presence").document(uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()))
-        }
+        updatePresence(true)
     }
 
     override fun onStop() {
-        auth.currentUser?.uid?.let { uid ->
-            db.collection("presence").document(uid).set(mapOf("online" to false, "lastSeen" to FieldValue.serverTimestamp()))
-        }
+        updatePresence(false)
         super.onStop()
     }
 
@@ -105,7 +116,7 @@ private fun IprnPayApp() {
 
     fun signOut() {
         warningListener?.remove(); warningListener = null; warningText = null; warningExpiresAt = null
-        auth.currentUser?.uid?.let { uid -> db.collection("presence").document(uid).set(mapOf("online" to false, "lastSeen" to FieldValue.serverTimestamp())) }
+        updatePresence(false)
         auth.signOut()
         screen = Screen.LOGIN
         selectedTab = 0
@@ -162,7 +173,7 @@ private fun IprnPayApp() {
                                                     isAdmin = role == "admin"
                                                     currentUid = user.uid
                                                     accountName = doc.getString("fullName") ?: doc.getString("name") ?: user.email.orEmpty()
-                                                    db.collection("presence").document(user.uid).set(mapOf("online" to true, "lastSeen" to FieldValue.serverTimestamp()))
+                                                    updatePresence(true)
                                                     warningListener?.remove()
                                                     warningListener = db.collection("userWarnings").document(user.uid).addSnapshotListener { warning, _ ->
                                                         val active = warning?.getBoolean("enabled") == true
@@ -454,17 +465,63 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
     var desktopMode by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    DisposableEffect(uid) {
-        val sitesReg = db.collection("panelWebsites").addSnapshotListener { snap, _ ->
-            sites = snap?.documents?.map { d -> PanelSite(d.id, d.getString("name") ?: "WEBSITE", d.getString("url") ?: "", d.getBoolean("locked") == true, d.getBoolean("isDefault") == true) } ?: emptyList()
-        }
-        val defaultReg = db.collection("appSettings").document("panel").addSnapshotListener { snap, _ ->
-            defaultUrl = snap?.getString("defaultUrl") ?: "https://panel.phonyva.com/"
-        }
-        val userReg = db.collection("users").document(uid).addSnapshotListener { snap, _ ->
-            currentUrl = snap?.getString("panelUrl")?.takeIf { it.isNotBlank() } ?: defaultUrl
-        }
-        onDispose { sitesReg.remove(); defaultReg.remove(); userReg.remove(); webViewRef?.destroy(); webViewRef = null }
+    var assignedUrl by remember { mutableStateOf<String?>(null) }
+
+    fun loadSites(source: Source) {
+        db.collection("panelWebsites").get(source)
+            .addOnSuccessListener { snap ->
+                sites = snap.documents.map { d ->
+                    PanelSite(d.id, d.getString("name") ?: "WEBSITE", d.getString("url") ?: "",
+                        d.getBoolean("locked") == true, d.getBoolean("isDefault") == true)
+                }
+                if (source == Source.CACHE && snap.isEmpty()) loadSites(Source.SERVER)
+            }
+            .addOnFailureListener { error ->
+                if (source == Source.CACHE) loadSites(Source.SERVER)
+                else notice = error.localizedMessage ?: "COULD NOT LOAD WEBSITES"
+            }
+    }
+
+    fun loadDefault(source: Source) {
+        db.collection("appSettings").document("panel").get(source)
+            .addOnSuccessListener { snap ->
+                defaultUrl = snap.getString("defaultUrl")?.takeIf { it.isNotBlank() }
+                    ?: "https://panel.phonyva.com/"
+                if (assignedUrl.isNullOrBlank()) currentUrl = defaultUrl
+                if (source == Source.CACHE && !snap.exists()) loadDefault(Source.SERVER)
+            }
+            .addOnFailureListener { error ->
+                if (source == Source.CACHE) loadDefault(Source.SERVER)
+                else notice = error.localizedMessage ?: "COULD NOT LOAD DEFAULT WEBSITE"
+            }
+    }
+
+    fun loadUserPanel(source: Source) {
+        db.collection("users").document(uid).get(source)
+            .addOnSuccessListener { snap ->
+                assignedUrl = snap.getString("panelUrl")?.takeIf { it.isNotBlank() }
+                currentUrl = assignedUrl ?: defaultUrl
+                if (source == Source.CACHE && !snap.exists()) loadUserPanel(Source.SERVER)
+            }
+            .addOnFailureListener { error ->
+                if (source == Source.CACHE) loadUserPanel(Source.SERVER)
+                else notice = error.localizedMessage ?: "COULD NOT LOAD YOUR WEBSITE"
+            }
+    }
+
+    fun loadPanelData(source: Source) {
+        loadSites(source)
+        loadDefault(source)
+        loadUserPanel(source)
+    }
+
+    LaunchedEffect(uid) {
+        // Open cached website settings immediately; sync from the server on manual refresh.
+        loadPanelData(Source.CACHE)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { webViewRef?.destroy(); webViewRef = null }
     }
 
     Box(modifier.background(Color.White)) {
@@ -517,7 +574,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                     val clean = siteUrl.trim()
                     if (siteName.isBlank() || !clean.startsWith("https://")) notice = "ENTER A NAME AND VALID HTTPS URL"
                     else db.collection("panelWebsites").add(mapOf("name" to siteName.trim().uppercase(), "url" to clean, "locked" to false, "isDefault" to false, "createdAt" to FieldValue.serverTimestamp()))
-                        .addOnSuccessListener { siteName = ""; siteUrl = ""; notice = "WEBSITE ADDED" }
+                        .addOnSuccessListener { siteName = ""; siteUrl = ""; notice = "WEBSITE ADDED"; loadPanelData(Source.SERVER) }
                         .addOnFailureListener { notice = it.localizedMessage ?: "COULD NOT ADD WEBSITE" }
                 }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
                     Icon(Icons.Default.Add, null); Text(" ADD WEBSITE")
@@ -532,7 +589,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                             }
                             IconButton(onClick = {
                                 db.collection("panelWebsites").document(site.id).update("locked", !site.locked)
-                                    .addOnSuccessListener { notice = if (site.locked) "WEBSITE UNLOCKED" else "WEBSITE LOCKED" }
+                                    .addOnSuccessListener { notice = if (site.locked) "WEBSITE UNLOCKED" else "WEBSITE LOCKED"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
                             }) { Icon(if (site.locked) Icons.Default.LockOpen else Icons.Default.Lock, "LOCK", tint = Blue) }
                         }
@@ -541,18 +598,18 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                                 val batch = db.batch()
                                 sites.forEach { item -> batch.update(db.collection("panelWebsites").document(item.id), "isDefault", item.id == site.id) }
                                 batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to site.url, "defaultName" to site.name))
-                                batch.commit().addOnSuccessListener { notice = "DEFAULT WEBSITE UPDATED" }
+                                batch.commit().addOnSuccessListener { notice = "DEFAULT WEBSITE UPDATED"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
                             }) { Text("MAKE DEFAULT", fontSize = 9.sp) }
                             TextButton(onClick = {
                                 if (targetUid.isBlank()) notice = "ENTER USER UID FIRST"
                                 else db.collection("users").document(targetUid.trim()).update("panelUrl", site.url)
-                                    .addOnSuccessListener { notice = "WEBSITE ASSIGNED" }
+                                    .addOnSuccessListener { notice = "WEBSITE ASSIGNED"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "ASSIGNMENT FAILED" }
                             }) { Text("SET FOR USER", fontSize = 9.sp) }
                             TextButton(onClick = {
                                 db.collection("panelWebsites").document(site.id).delete()
-                                    .addOnSuccessListener { notice = "WEBSITE REMOVED" }
+                                    .addOnSuccessListener { notice = "WEBSITE REMOVED"; loadPanelData(Source.SERVER) }
                                     .addOnFailureListener { notice = it.localizedMessage ?: "REMOVE FAILED" }
                             }) { Text("REMOVE", color = Color.Red, fontSize = 9.sp) }
                         }
@@ -577,6 +634,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                             .background(Color.White).clickable {
                                 currentUrl = site.url
+                                assignedUrl = site.url
                                 if (!isAdmin) db.collection("users").document(uid).update("panelUrl", site.url)
                                 showPicker = false
                             }.padding(10.dp),
@@ -608,7 +666,7 @@ private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modi
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledTonalButton(
-                onClick = { webViewRef?.reload() },
+                onClick = { loadPanelData(Source.SERVER); webViewRef?.reload() },
                 contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                 modifier = Modifier.height(36.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
@@ -659,21 +717,62 @@ private fun UsersScreen(onBack: () -> Unit) {
     var enabled by remember { mutableStateOf(true) }; var mode by remember { mutableStateOf("temporary") }; var mins by remember { mutableStateOf("60") }
     var online by remember { mutableStateOf<Set<String>>(emptySet()) }
     val context = LocalContext.current
-    fun refresh() {
-        db.collection("accountRequests").get().addOnSuccessListener { s ->
-            requests=s.documents.map { d -> AccountRequest(d.id,d.getString("fullName")?:"Unnamed",d.getString("mobile")?:"",d.getString("email")?:"",d.getString("message")?:"",d.getString("status")?:"pending") }
-            db.collection("users").get().addOnSuccessListener { us ->
-                users=us.documents.filter { d -> d.getString("role")?.lowercase() != "admin" }.map { d -> U(d.id,d.getString("fullName")?:d.getString("email")?:d.id,d.getString("email")?:"",d.getString("status")?:"active") }
-            }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load users" }
-        }.addOnFailureListener { notice=it.localizedMessage ?: "Could not load requests" }
+    var lastRequestDoc by remember { mutableStateOf<DocumentSnapshot?>(null) }
+    var lastUserDoc by remember { mutableStateOf<DocumentSnapshot?>(null) }
+    var hasMoreRequests by remember { mutableStateOf(false) }
+    var hasMoreUsers by remember { mutableStateOf(false) }
+
+    fun loadRequests(source: Source, append: Boolean = false) {
+        val base = db.collection("accountRequests")
+        val query = if (append && lastRequestDoc != null) base.startAfter(lastRequestDoc!!).limit(20) else base.limit(20)
+        query.get(source).addOnSuccessListener { page ->
+            val mapped = page.documents.map { d ->
+                AccountRequest(d.id, d.getString("fullName") ?: "Unnamed",
+                    d.getString("mobile") ?: "", d.getString("email") ?: "",
+                    d.getString("message") ?: "", d.getString("status") ?: "pending")
+            }
+            requests = if (append) requests + mapped else mapped
+            lastRequestDoc = page.documents.lastOrNull() ?: if (append) lastRequestDoc else null
+            hasMoreRequests = page.documents.size >= 20
+            if (source == Source.CACHE && page.isEmpty()) loadRequests(Source.SERVER)
+        }.addOnFailureListener { error ->
+            if (source == Source.CACHE) loadRequests(Source.SERVER)
+            else notice = error.localizedMessage ?: "Could not load requests"
+        }
     }
+
+    fun loadUsers(source: Source, append: Boolean = false) {
+        val base = db.collection("users")
+        val query = if (append && lastUserDoc != null) base.startAfter(lastUserDoc!!).limit(20) else base.limit(20)
+        query.get(source).addOnSuccessListener { page ->
+            val mapped = page.documents.filter { d -> d.getString("role")?.lowercase() != "admin" }
+                .map { d -> U(d.id, d.getString("fullName") ?: d.getString("email") ?: d.id,
+                    d.getString("email") ?: "", d.getString("status") ?: "active") }
+            users = if (append) users + mapped else mapped
+            lastUserDoc = page.documents.lastOrNull() ?: if (append) lastUserDoc else null
+            hasMoreUsers = page.documents.size >= 20
+            if (source == Source.CACHE && page.isEmpty()) loadUsers(Source.SERVER)
+        }.addOnFailureListener { error ->
+            if (source == Source.CACHE) loadUsers(Source.SERVER)
+            else notice = error.localizedMessage ?: "Could not load users"
+        }
+    }
+
+    fun refresh() {
+        // Explicit refresh checks the server; ordinary screen entry is cache-first.
+        loadRequests(Source.SERVER)
+        loadUsers(Source.SERVER)
+    }
+
+    fun loadMoreRequests() { if (hasMoreRequests) loadRequests(Source.SERVER, append = true) }
+    fun loadMoreUsers() { if (hasMoreUsers) loadUsers(Source.SERVER, append = true) }
     fun saveUserChange(uid: String, fields: Map<String, Any>, message: String, after: () -> Unit = {}) {
         busy = true
         db.collection("users").document(uid).update(fields)
             .addOnSuccessListener { busy = false; notice = message; after(); refresh() }
             .addOnFailureListener { busy = false; notice = it.localizedMessage ?: "Could not update user." }
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { loadRequests(Source.CACHE); loadUsers(Source.CACHE) }
     DisposableEffect(users.map { it.uid }) {
         val regs=users.map { u ->
             db.collection("presence").document(u.uid).addSnapshotListener { snap, _ ->
@@ -700,7 +799,8 @@ private fun UsersScreen(onBack: () -> Unit) {
                 }
             }
         }
-        SectionHeading("REGISTERED USERS",users.size.toString()+" TOTAL")
+        if (hasMoreRequests) OutlinedButton(onClick = { loadMoreRequests() }, modifier = Modifier.fillMaxWidth()) { Text("LOAD MORE REQUESTS") }
+        SectionHeading("REGISTERED USERS",users.size.toString()+" LOADED")
         users.forEach { u ->
             Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(listOf(Color(0xFFEAF3FF),Color(0xFFFFF1E5),Color(0xFFEAF8F0),Color(0xFFF3ECFF))[users.indexOf(u)%4],RoundedCornerShape(16.dp)).border(1.dp,Color(0xFFD7E2F2),RoundedCornerShape(16.dp)).padding(13.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
@@ -729,6 +829,7 @@ private fun UsersScreen(onBack: () -> Unit) {
                 TextButton(onClick={saveUserChange(u.uid,mapOf("status" to "deleted"),"Profile removed. Firebase Authentication account still exists; app access is denied.")}){Text("DELETE PROFILE / REVOKE APP ACCESS",color=Color.Red)}
             }
         }
+        if (hasMoreUsers) OutlinedButton(onClick = { loadMoreUsers() }, modifier = Modifier.fillMaxWidth()) { Text("LOAD MORE USERS") }
     }
     if(add) AlertDialog(onDismissRequest={if(!busy)add=false},title={Text("ADD USER")},text={Column {
         PayField("Full name",nm,{nm=it},Icons.Default.Person)
