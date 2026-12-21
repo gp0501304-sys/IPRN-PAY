@@ -200,7 +200,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                 numbers = all.distinctBy { it.number }
                 val cache = org.json.JSONArray()
                 numbers.forEach { cache.put(JSONObject().put("number", it.number).put("country", it.country).put("countryCode", it.countryCode).put("smsReceived", it.smsReceived)) }
-                prefs.edit().putString("numbers", cache.toString()).apply()
+                prefs.edit().putString("ig_numbers", cache.toString()).apply()
                 if (selectedNumber >= numbers.size) selectedNumber = 0
                 apiMessage = if (numbers.isEmpty()) "No allotted numbers found." else ""
             } catch (e: Exception) {
@@ -211,7 +211,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
 
     LaunchedEffect(uid) {
         try {
-            val cache = org.json.JSONArray(prefs.getString("numbers", "[]"))
+            val cache = org.json.JSONArray(prefs.getString("ig_numbers", prefs.getString("numbers", "[]")))
             numbers = (0 until cache.length()).mapNotNull { i -> cache.optJSONObject(i)?.let {
                 IgNumber(it.optString("number"), it.optString("country"), it.optString("countryCode"), it.optBoolean("smsReceived"))
             } }
@@ -420,7 +420,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean) {
                         hidden = hidden + id
                         selectedNumber = 0
                         db.collection("users").document(uid).collection("myNumbersData").document(id)
-                            .set(mapOf("hidden" to true, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                            .set(mapOf("number" to n.number, "hidden" to true, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
                             .addOnFailureListener {
                                 hidden = hidden - id
                                 apiMessage = it.localizedMessage ?: "Could not hide number."
