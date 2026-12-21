@@ -69,6 +69,11 @@ private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
     val mobileUserAgent = WebSettings.getDefaultUserAgent(view.context)
     val chromeVersion = Regex("Chrome/[0-9.]+").find(mobileUserAgent)?.value ?: "Chrome/120.0.0.0"
     val desktopUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chromeVersion Safari/537.36"
+    view.setBackgroundColor(android.graphics.Color.WHITE)
+    view.isFocusable = true
+    view.isFocusableInTouchMode = true
+    view.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+    view.overScrollMode = android.view.View.OVER_SCROLL_NEVER
     view.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -80,9 +85,12 @@ private fun configurePanelWebView(view: WebView, desktopMode: Boolean) {
         setSupportMultipleWindows(false)
         allowFileAccess = false
         allowContentAccess = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
         setSupportZoom(true)
         builtInZoomControls = true
         displayZoomControls = false
+        textZoom = 100
         userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
     }
 }
@@ -587,6 +595,7 @@ private fun PanelScreen(
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var panelWebViewRef by remember { mutableStateOf<WebView?>(null) }
+    var panelWebViewGeneration by remember(uid) { mutableIntStateOf(0) }
     val latestDesktopMode = rememberUpdatedState(desktopMode)
     val latestSelectedTab = rememberUpdatedState(selectedTab)
 
@@ -699,6 +708,7 @@ private fun PanelScreen(
     }
 
     Box(modifier.background(Color.White)) {
+        key(panelWebViewGeneration) {
         AndroidView(
             factory = { ctx ->
                 val profileName = "iprn_panel_" + uid.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(48)
@@ -712,8 +722,33 @@ private fun PanelScreen(
                     val profileCookies = WebViewCompat.getProfile(this).cookieManager
                     profileCookies.setAcceptCookie(true)
                     profileCookies.setAcceptThirdPartyCookies(this, true)
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, newProgress: Int) {
+                            if (newProgress >= 100) {
+                                view.post { view.invalidate(); view.requestLayout() }
+                            }
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
+                        override fun onPageCommitVisible(view: WebView, url: String?) {
+                            super.onPageCommitVisible(view, url)
+                            view.setBackgroundColor(android.graphics.Color.WHITE)
+                            view.visibility = android.view.View.VISIBLE
+                            view.post { view.invalidate(); view.requestLayout() }
+                        }
+
+                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                            runCatching {
+                                view.stopLoading()
+                                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                view.destroy()
+                            }
+                            if (panelWebViewRef === view) panelWebViewRef = null
+                            notice = "PANEL PAGE RESTARTED — RESTORING YOUR SESSION"
+                            panelWebViewGeneration += 1
+                            return true
+                        }
+
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
                             if (latestDesktopMode.value) {
@@ -759,6 +794,7 @@ private fun PanelScreen(
             },
             modifier = Modifier.fillMaxSize()
         )
+        }
 
         if (isAdmin) {
             FilledTonalIconButton(
