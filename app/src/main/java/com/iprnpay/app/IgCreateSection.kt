@@ -219,7 +219,7 @@ private fun IgCreateBottomPanel(uid: String) {
     var listener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
     fun readCache(): List<IgCreateNumber> = try {
-        val array = org.json.JSONArray(prefs.getString("numbers", "[]"))
+        val array = org.json.JSONArray(prefs.getString("ig_create_numbers", prefs.getString("numbers", "[]")))
         (0 until array.length()).mapNotNull { i ->
             val item = array.optJSONObject(i) ?: return@mapNotNull null
             val number = item.optString("number")
@@ -256,7 +256,7 @@ private fun IgCreateBottomPanel(uid: String) {
                 val cache = org.json.JSONArray()
                 numbers.forEach { n -> cache.put(JSONObject().put("number", n.number).put("country", n.country)
                     .put("range", "").put("allocated", "").put("lastSms", "").put("smsReceived", false)) }
-                prefs.edit().putString("numbers", cache.toString()).apply()
+                prefs.edit().putString("ig_create_numbers", cache.toString()).apply()
                 if (selectedNumber.isBlank()) selectedNumber = numbers.firstOrNull()?.number.orEmpty()
                 notice = "Loaded " + numbers.size + " allotted numbers."
             } catch (e: Exception) {
