@@ -23,12 +23,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Decode permanent release signing key
+        env:
+          IPRN_KEYSTORE_BASE64: ${{ secrets.IPRN_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$IPRN_KEYSTORE_BASE64"
+          echo "$IPRN_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iprn-pay-release.jks"
+          chmod 600 "$RUNNER_TEMP/iprn-pay-release.jks"
+      - name: Build signed release APK
+        env:
+          IPRN_KEYSTORE_FILE: ${{ runner.temp }}/iprn-pay-release.jks
+          IPRN_KEYSTORE_PASSWORD: ${{ secrets.IPRN_KEYSTORE_PASSWORD }}
+          IPRN_KEY_ALIAS: ${{ secrets.IPRN_KEY_ALIAS }}
+          IPRN_KEY_PASSWORD: ${{ secrets.IPRN_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: IPRN-PAY-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: IPRN-PAY-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
