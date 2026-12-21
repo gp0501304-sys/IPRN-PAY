@@ -374,21 +374,18 @@ private fun DashboardScreen(
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
     val tabs = if (isAdmin) adminTabs else clientTabs
     val icons = listOf(Icons.Default.Person, Icons.Default.Dashboard, Icons.Default.CameraAlt, Icons.Default.PhoneAndroid, Icons.Default.Markunread, Icons.Default.AdminPanelSettings)
-    val current = tabs[selectedTab.coerceIn(0, tabs.lastIndex)]
     Scaffold(containerColor = Pale, topBar = {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).statusBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.Image(painter = painterResource(R.drawable.iprn_pay_icon), contentDescription = "IPRN PAY logo", modifier = Modifier.size(42.dp))
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Navy, DeepBlue))).statusBarsPadding().padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(painter = painterResource(R.drawable.iprn_pay_icon), contentDescription = "IPRN PAY logo", modifier = Modifier.size(39.dp))
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("IPRN PAY", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = .7.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text("WELCOME", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(accountName.ifBlank { "ACCOUNT" }.uppercase(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
-            Column(Modifier.weight(1.25f), horizontalAlignment = Alignment.End) {
-                Text("WELCOME", color = Gold, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text(accountName.ifBlank { "ACCOUNT" }.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-            TextButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) {
-                Icon(Icons.Default.Logout, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(3.dp)); Text("LOGOUT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
+                Icon(Icons.Default.Logout, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("LOGOUT", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
     }, bottomBar = {
@@ -403,45 +400,40 @@ private fun DashboardScreen(
             }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF164D98), Color(0xFF071A3D))), RoundedCornerShape(24.dp)).padding(19.dp)) {
-                Column {
-                    Text(if (isAdmin) "ADMIN DASHBOARD" else "WELCOME TO YOUR SPACE", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                    Spacer(Modifier.height(7.dp))
-                    Text(if (selectedTab == 0) "Hello, ${accountName.ifBlank { if (isAdmin) "Administrator" else "User" }}" else current, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(5.dp))
-                    Text(if (isAdmin) "Manage your IPRN PAY workspace." else "Your IPRN PAY account workspace.", color = Color(0xFFD4E2F8), fontSize = 12.sp)
-                }
-            }
-            if (isAdmin && selectedTab == 5) {
-                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
-                    Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Administrator tools", color = Muted, fontSize = 11.sp)
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("USERS", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
-                        }
-                        Icon(Icons.Default.ChevronRight, null, tint = Blue)
-                    }
-                }
-            } else if (selectedTab == 1) {
-                PanelScreen(isAdmin = isAdmin, uid = currentUid)
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (selectedTab == 1) {
+                PanelScreen(isAdmin = isAdmin, uid = currentUid, modifier = Modifier.fillMaxSize())
             } else {
-                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(icons[selectedTab.coerceIn(0, icons.lastIndex)], null, tint = Blue, modifier = Modifier.size(23.dp)) }
-                        Spacer(Modifier.width(11.dp))
-                        Column {
-                            Text(current, color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                            Text(if (isAdmin) "Administrator section" else "Your selected section", color = Muted, fontSize = 10.sp)
+                Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (isAdmin && selectedTab == 5) {
+                        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
+                            Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Administrator tools", color = Muted, fontSize = 11.sp)
+                            Spacer(Modifier.height(14.dp))
+                            Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("USERS", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("Account requests, approvals and user list", color = Muted, fontSize = 10.sp)
+                                }
+                                Icon(Icons.Default.ChevronRight, null, tint = Blue)
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(21.dp)).border(1.dp, Color(0xFFE1E8F2), RoundedCornerShape(21.dp)).padding(17.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(42.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(icons[selectedTab.coerceIn(0, icons.lastIndex)], null, tint = Blue, modifier = Modifier.size(23.dp)) }
+                                Spacer(Modifier.width(11.dp))
+                                Column {
+                                    Text(tabs[selectedTab.coerceIn(0, tabs.lastIndex)], color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(if (isAdmin) "Administrator section" else "Your selected section", color = Muted, fontSize = 10.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(if (selectedTab == 0) "Signed in and verified with Firebase." else "This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Text(if (selectedTab == 0) "Signed in and verified with Firebase." else "This section is ready for its features to be added.", color = Color(0xFF53647E), fontSize = 13.sp)
                 }
             }
         }
@@ -449,7 +441,7 @@ private fun DashboardScreen(
 }
 
 @Composable
-private fun PanelScreen(isAdmin: Boolean, uid: String) {
+private fun PanelScreen(isAdmin: Boolean, uid: String, modifier: Modifier = Modifier) {
     var sites by remember { mutableStateOf<List<PanelSite>>(emptyList()) }
     var currentUrl by remember { mutableStateOf("https://panel.phonyva.com/") }
     var defaultUrl by remember { mutableStateOf("https://panel.phonyva.com/") }
@@ -459,25 +451,65 @@ private fun PanelScreen(isAdmin: Boolean, uid: String) {
     var notice by remember { mutableStateOf("") }
     var showAdmin by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
     DisposableEffect(uid) {
         val sitesReg = db.collection("panelWebsites").addSnapshotListener { snap, _ ->
             sites = snap?.documents?.map { d -> PanelSite(d.id, d.getString("name") ?: "WEBSITE", d.getString("url") ?: "", d.getBoolean("locked") == true, d.getBoolean("isDefault") == true) } ?: emptyList()
         }
-        val defaultReg = db.collection("appSettings").document("panel").addSnapshotListener { snap, _ -> defaultUrl = snap?.getString("defaultUrl") ?: "https://panel.phonyva.com/" }
-        val userReg = db.collection("users").document(uid).addSnapshotListener { snap, _ -> currentUrl = snap?.getString("panelUrl")?.takeIf { it.isNotBlank() } ?: defaultUrl }
-        onDispose { sitesReg.remove(); defaultReg.remove(); userReg.remove() }
-    }
-    val activeSite = sites.firstOrNull { it.url == currentUrl }
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(23.dp)).border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(23.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(43.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Language, null, tint = Blue) }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) { Text("MY PANAL", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold); Text((activeSite?.name ?: "PHONYVA PANEL").uppercase(), color = Muted, fontSize = 10.sp) }
-            if (isAdmin) IconButton(onClick = { showAdmin = !showAdmin }) { Icon(Icons.Default.Settings, "SETTINGS", tint = Blue) }
+        val defaultReg = db.collection("appSettings").document("panel").addSnapshotListener { snap, _ ->
+            defaultUrl = snap?.getString("defaultUrl") ?: "https://panel.phonyva.com/"
         }
+        val userReg = db.collection("users").document(uid).addSnapshotListener { snap, _ ->
+            currentUrl = snap?.getString("panelUrl")?.takeIf { it.isNotBlank() } ?: defaultUrl
+        }
+        onDispose { sitesReg.remove(); defaultReg.remove(); userReg.remove(); webViewRef?.destroy(); webViewRef = null }
+    }
+
+    Box(modifier.background(Color.White)) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = desktopMode
+                    settings.loadWithOverviewMode = desktopMode
+                    webViewClient = WebViewClient()
+                    loadUrl(currentUrl)
+                    webViewRef = this
+                }
+            },
+            update = { view ->
+                view.settings.useWideViewPort = desktopMode
+                view.settings.loadWithOverviewMode = desktopMode
+                view.settings.userAgentString = if (desktopMode) {
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                } else {
+                    WebView(ctx = view.context).settings.userAgentString
+                }
+                if (view.url != currentUrl) view.loadUrl(currentUrl)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isAdmin) {
+            FilledTonalIconButton(
+                onClick = { showAdmin = !showAdmin },
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(42.dp)
+            ) { Icon(Icons.Default.Settings, contentDescription = "WEBSITE SETTINGS", tint = Blue) }
+        }
+
         if (isAdmin && showAdmin) {
-            Column(Modifier.fillMaxWidth().background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 10.dp, start = 18.dp)
+                    .widthIn(max = 350.dp).heightIn(max = 300.dp)
+                    .background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFFD7E2F2), RoundedCornerShape(16.dp))
+                    .verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text("WEBSITE MANAGEMENT", color = Navy, fontWeight = FontWeight.ExtraBold)
                 OutlinedTextField(siteName, { siteName = it }, label = { Text("WEBSITE NAME") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(siteUrl, { siteUrl = it }, label = { Text("HTTPS WEBSITE URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -485,56 +517,132 @@ private fun PanelScreen(isAdmin: Boolean, uid: String) {
                     val clean = siteUrl.trim()
                     if (siteName.isBlank() || !clean.startsWith("https://")) notice = "ENTER A NAME AND VALID HTTPS URL"
                     else db.collection("panelWebsites").add(mapOf("name" to siteName.trim().uppercase(), "url" to clean, "locked" to false, "isDefault" to false, "createdAt" to FieldValue.serverTimestamp()))
-                        .addOnSuccessListener { siteName = ""; siteUrl = ""; notice = "WEBSITE ADDED" }.addOnFailureListener { notice = it.localizedMessage ?: "COULD NOT ADD WEBSITE" }
-                }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Icon(Icons.Default.Add, null); Text(" ADD WEBSITE") }
+                        .addOnSuccessListener { siteName = ""; siteUrl = ""; notice = "WEBSITE ADDED" }
+                        .addOnFailureListener { notice = it.localizedMessage ?: "COULD NOT ADD WEBSITE" }
+                }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                    Icon(Icons.Default.Add, null); Text(" ADD WEBSITE")
+                }
                 OutlinedTextField(targetUid, { targetUid = it }, label = { Text("USER UID FOR INDIVIDUAL WEBSITE") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 sites.forEach { site ->
                     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text(site.name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 11.sp); Text(if (site.isDefault) "DEFAULT FOR ALL USERS" else if (site.locked) "LOCKED" else "AVAILABLE", color = Muted, fontSize = 9.sp) }
-                            IconButton(onClick = { db.collection("panelWebsites").document(site.id).update("locked", !site.locked) }) { Icon(if (site.locked) Icons.Default.LockOpen else Icons.Default.Lock, "LOCK", tint = Blue) }
+                            Column(Modifier.weight(1f)) {
+                                Text(site.name, color = Navy, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(if (site.isDefault) "DEFAULT FOR ALL USERS" else if (site.locked) "LOCKED" else "AVAILABLE", color = Muted, fontSize = 9.sp)
+                            }
+                            IconButton(onClick = {
+                                db.collection("panelWebsites").document(site.id).update("locked", !site.locked)
+                                    .addOnSuccessListener { notice = if (site.locked) "WEBSITE UNLOCKED" else "WEBSITE LOCKED" }
+                                    .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
+                            }) { Icon(if (site.locked) Icons.Default.LockOpen else Icons.Default.Lock, "LOCK", tint = Blue) }
                         }
-                        Row {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(onClick = {
                                 val batch = db.batch()
                                 sites.forEach { item -> batch.update(db.collection("panelWebsites").document(item.id), "isDefault", item.id == site.id) }
                                 batch.set(db.collection("appSettings").document("panel"), mapOf("defaultUrl" to site.url, "defaultName" to site.name))
-                                batch.commit().addOnSuccessListener { notice = "DEFAULT WEBSITE UPDATED" }.addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
-                            }) { Text("MAKE DEFAULT") }
+                                batch.commit().addOnSuccessListener { notice = "DEFAULT WEBSITE UPDATED" }
+                                    .addOnFailureListener { notice = it.localizedMessage ?: "UPDATE FAILED" }
+                            }) { Text("MAKE DEFAULT", fontSize = 9.sp) }
                             TextButton(onClick = {
                                 if (targetUid.isBlank()) notice = "ENTER USER UID FIRST"
-                                else db.collection("users").document(targetUid.trim()).update("panelUrl", site.url).addOnSuccessListener { notice = "WEBSITE ASSIGNED" }.addOnFailureListener { notice = it.localizedMessage ?: "ASSIGNMENT FAILED" }
-                            }) { Text("SET FOR USER") }
-                            TextButton(onClick = { db.collection("panelWebsites").document(site.id).delete().addOnSuccessListener { notice = "WEBSITE REMOVED" } }) { Text("REMOVE", color = Color.Red) }
+                                else db.collection("users").document(targetUid.trim()).update("panelUrl", site.url)
+                                    .addOnSuccessListener { notice = "WEBSITE ASSIGNED" }
+                                    .addOnFailureListener { notice = it.localizedMessage ?: "ASSIGNMENT FAILED" }
+                            }) { Text("SET FOR USER", fontSize = 9.sp) }
+                            TextButton(onClick = {
+                                db.collection("panelWebsites").document(site.id).delete()
+                                    .addOnSuccessListener { notice = "WEBSITE REMOVED" }
+                                    .addOnFailureListener { notice = it.localizedMessage ?: "REMOVE FAILED" }
+                            }) { Text("REMOVE", color = Color.Red, fontSize = 9.sp) }
                         }
                     }
                 }
+                if (sites.isEmpty()) Text("NO WEBSITES ADDED YET", color = Muted, fontSize = 10.sp)
             }
         }
-        AndroidView(factory = { ctx -> WebView(ctx).apply {
-            settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.loadsImagesAutomatically = true
-            webViewClient = WebViewClient(); loadUrl(currentUrl); webViewRef = this
-        } }, update = { view -> if (view.url != currentUrl) view.loadUrl(currentUrl) }, modifier = Modifier.fillMaxWidth().height(470.dp).background(Color(0xFFF3F6FC), RoundedCornerShape(16.dp)))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Button(onClick = { webViewRef?.reload() }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Blue)) { Icon(Icons.Default.Refresh, null); Text(" REFRESH") }
-            OutlinedButton(onClick = { showPicker = !showPicker }, modifier = Modifier.weight(1f)) { Icon(Icons.Default.SwapHoriz, null); Text(" CHANGE PANAL") }
-        }
+
         if (showPicker) {
-            sites.filter { !it.locked || isAdmin }.forEach { site ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF1F5FC)).clickable {
-                    currentUrl = site.url
-                    if (!isAdmin) db.collection("users").document(uid).update("panelUrl", site.url)
-                    showPicker = false
-                }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Language, null, tint = Blue); Spacer(Modifier.width(9.dp))
-                    Text(site.name, Modifier.weight(1f), color = Navy, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    if (site.url == defaultUrl) Text("DEFAULT", color = Color(0xFF16834A), fontSize = 9.sp)
-                    if (site.locked) Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(15.dp))
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 62.dp)
+                    .widthIn(max = 290.dp).heightIn(max = 260.dp)
+                    .background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0xFFD7E2F2), RoundedCornerShape(16.dp))
+                    .verticalScroll(rememberScrollState()).padding(9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("AVAILABLE WEBSITES", color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, modifier = Modifier.padding(7.dp))
+                sites.filter { !it.locked || isAdmin }.forEach { site ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Color.White).clickable {
+                                currentUrl = site.url
+                                if (!isAdmin) db.collection("users").document(uid).update("panelUrl", site.url)
+                                showPicker = false
+                            }.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Language, null, tint = Blue, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(site.name, Modifier.weight(1f), color = Navy, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        if (site.url == defaultUrl) Text("DEFAULT", color = Color(0xFF16834A), fontSize = 8.sp)
+                        if (site.locked) Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(13.dp))
+                    }
                 }
+                if (sites.isEmpty()) Text("NO OTHER WEBSITES HAVE BEEN ADDED", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(8.dp))
             }
-            if (sites.isEmpty()) Text("NO OTHER WEBSITES HAVE BEEN ADDED", color = Muted, fontSize = 10.sp)
         }
-        if (notice.isNotBlank()) NoticeCard(notice.uppercase())
+
+        if (notice.isNotBlank()) {
+            Surface(Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 60.dp), color = Color(0xFFEAF1FC), shape = RoundedCornerShape(12.dp)) {
+                Text(notice.uppercase(), color = Navy, fontSize = 10.sp, modifier = Modifier.padding(10.dp))
+            }
+        }
+
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                .background(Color(0xF20A2858), RoundedCornerShape(28.dp))
+                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(28.dp))
+                .padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = { webViewRef?.reload() },
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
+            ) { Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp)); Text("REFRESH", fontSize = 9.sp) }
+
+            if (isAdmin) {
+                FilledTonalButton(
+                    onClick = {
+                        desktopMode = !desktopMode
+                        webViewRef?.let { web ->
+                            web.settings.useWideViewPort = desktopMode
+                            web.settings.loadWithOverviewMode = desktopMode
+                            web.settings.userAgentString = if (desktopMode) {
+                                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                            } else {
+                                web.settings.userAgentString.replace("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "")
+                                "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                            }
+                            web.reload()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier.height(36.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (desktopMode) Gold else Color(0xFFE8EFFB), contentColor = Blue)
+                ) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(16.dp)); Text(if (desktopMode) "DESKTOP ON" else "DESKTOP", fontSize = 9.sp) }
+            }
+
+            FilledTonalButton(
+                onClick = { showPicker = !showPicker; showAdmin = false },
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
+            ) { Icon(Icons.Default.SwapHoriz, null, modifier = Modifier.size(16.dp)); Text("CHANGE PANAL", fontSize = 9.sp) }
+        }
     }
 }
 
