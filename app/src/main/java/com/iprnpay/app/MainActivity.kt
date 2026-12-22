@@ -738,6 +738,59 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
         } catch (error: Exception) { notice = error.localizedMessage ?: "Could not load registered users." }
     }
     var percent by remember { mutableStateOf("5") }
+    var referredApiToken by remember { mutableStateOf("") }
+    var apiSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(referredUid, isAdmin) {
+        if (isAdmin && referredUid.isNotBlank()) {
+            referredApiToken = ""
+            try {
+                val configRef = db.collection("privateClientApiConfigs").document(referredUid)
+                val cached = withContext(Dispatchers.IO) {
+                    try { com.google.android.gms.tasks.Tasks.await(configRef.get(Source.CACHE)) }
+                    catch (_: Exception) { null }
+                }
+                val config = if (cached != null && cached.exists()) cached else withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(configRef.get(Source.SERVER))
+                }
+                referredApiToken = config.getString("token").orEmpty()
+            } catch (_: Exception) { notice = "Could not load the selected client's API configuration." }
+        } else referredApiToken = ""
+    }
+
+    fun saveReferredApiConfig() {
+        val targetUid = referredUid.trim()
+        val token = referredApiToken.trim()
+        if (!isAdmin || targetUid.isBlank() || token.isBlank() || apiSaving) {
+            notice = "Select a referred client and enter their Phonyva API token."
+            return
+        }
+        apiSaving = true
+        notice = "Verifying referred client's Phonyva API token…"
+        scope.launch {
+            try {
+                val balance = phonyvaApiGet(token, "balance")
+                val numbers = phonyvaApiGet(token, "numbers?limit=1")
+                val sms = phonyvaApiGet(token, "sms?limit=1")
+                require(balance.optJSONArray("data") != null && numbers.optJSONArray("data") != null && sms.optJSONArray("data") != null) {
+                    "Unexpected response format from a Phonyva endpoint."
+                }
+                withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(
+                        db.collection("privateClientApiConfigs").document(targetUid).set(
+                            mapOf("token" to token, "enabled" to true, "provider" to "phonyva",
+                                "baseUrl" to PHONYVA_API_BASE, "updatedAt" to FieldValue.serverTimestamp()),
+                            SetOptions.merge()
+                        )
+                    )
+                }
+                apiConfigCache.remove(targetUid)
+                notice = "Referred client's Phonyva API connected and saved."
+                refresh()
+            } catch (error: Exception) {
+                notice = error.localizedMessage ?: "Could not verify or save the referred client's API token."
+            } finally { apiSaving = false }
+        }
+    }
 
     fun refresh() {
         loading = true
@@ -910,6 +963,15 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                                 ExposedDropdownMenu(expanded = referredMenu, onDismissRequest = { referredMenu = false }) {
                                     availableUsers.filter { it.uid != referrerUid }.forEach { user -> DropdownMenuItem(text = { Column { Text(user.name); Text(user.email, fontSize = 10.sp, color = Muted) } }, onClick = { referredUid = user.uid; referredMenu = false }) }
                                 }
+                            }
+                            OutlinedTextField(
+                                value = referredApiToken, onValueChange = { referredApiToken = it },
+                                label = { Text("Referred client's Phonyva API token") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                            OutlinedButton(onClick = { saveReferredApiConfig() }, enabled = !apiSaving && referredUid.isNotBlank()) {
+                                Text(if (apiSaving) "VERIFYING & SAVING API…" else "VERIFY & SAVE CLIENT API")
                             }
                             OutlinedTextField(percent, { percent = it }, label = { Text("Commission %") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                             Button(onClick = { saveAssignment() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
