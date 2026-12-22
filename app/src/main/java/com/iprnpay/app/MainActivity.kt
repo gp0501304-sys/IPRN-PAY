@@ -1148,6 +1148,84 @@ private fun UsersScreen(onBack: () -> Unit) {
     var lastUserDoc by remember { mutableStateOf<DocumentSnapshot?>(null) }
     var hasMoreRequests by remember { mutableStateOf(false) }
     var hasMoreUsers by remember { mutableStateOf(false) }
+    var apiTarget by remember { mutableStateOf<U?>(null) }
+    var apiToken by remember { mutableStateOf("") }
+    var apiLoaded by remember { mutableStateOf(false) }
+    var apiBusy by remember { mutableStateOf(false) }
+    var apiMessage by remember { mutableStateOf("") }
+    var apiShowToken by remember { mutableStateOf(false) }
+    var apiConnected by remember { mutableStateOf(false) }
+    val apiScope = rememberCoroutineScope()
+
+    fun openApiManagement(user: U) {
+        apiTarget = user
+        apiToken = ""
+        apiLoaded = false
+        apiBusy = false
+        apiMessage = ""
+        apiShowToken = false
+        apiConnected = false
+        val ref = db.collection("privateClientApiConfigs").document(user.uid)
+        fun applyApiConfig(doc: DocumentSnapshot) {
+            apiToken = doc.getString("token").orEmpty()
+            apiConnected = doc.getBoolean("enabled") == true && apiToken.isNotBlank()
+            apiLoaded = true
+        }
+        ref.get(Source.CACHE).addOnSuccessListener { cached ->
+            if (cached.exists()) applyApiConfig(cached)
+            else ref.get(Source.SERVER).addOnSuccessListener(::applyApiConfig)
+                .addOnFailureListener { apiLoaded = true; apiMessage = it.localizedMessage ?: "Could not load API settings." }
+        }.addOnFailureListener {
+            ref.get(Source.SERVER).addOnSuccessListener(::applyApiConfig)
+                .addOnFailureListener { error -> apiLoaded = true; apiMessage = error.localizedMessage ?: "Could not load API settings." }
+        }
+    }
+
+    fun verifyAndSaveUserApi(user: U) {
+        val value = apiToken.trim()
+        if (value.isBlank()) { apiMessage = "Enter this user's Phonyva API token."; return }
+        apiBusy = true
+        apiMessage = "Verifying Balance, Numbers and Messages endpoints…"
+        apiScope.launch {
+            try {
+                val balance = phonyvaApiGet(value, "balance")
+                val numbers = phonyvaApiGet(value, "numbers?limit=1")
+                val sms = phonyvaApiGet(value, "sms?limit=1")
+                if (balance.optJSONArray("data") == null || numbers.optJSONArray("data") == null || sms.optJSONArray("data") == null) {
+                    throw IllegalStateException("Unexpected response format from Phonyva.")
+                }
+                db.collection("privateClientApiConfigs").document(user.uid).set(mapOf(
+                    "token" to value, "enabled" to true, "provider" to "phonyva",
+                    "baseUrl" to PHONYVA_API_BASE, "updatedAt" to FieldValue.serverTimestamp()
+                )).addOnSuccessListener {
+                    apiToken = value
+                    apiConnected = true
+                    apiBusy = false
+                    apiMessage = "API verified and connected for ${user.name}."
+                }.addOnFailureListener { error ->
+                    apiBusy = false
+                    apiMessage = error.localizedMessage ?: "Could not save this user's API settings."
+                }
+            } catch (error: Exception) {
+                apiBusy = false
+                apiMessage = error.localizedMessage ?: "API verification failed. Check the token."
+            }
+        }
+    }
+
+    fun disconnectUserApi(user: U) {
+        apiBusy = true
+        db.collection("privateClientApiConfigs").document(user.uid)
+            .update(mapOf("enabled" to false, "updatedAt" to FieldValue.serverTimestamp()))
+            .addOnSuccessListener {
+                apiConnected = false
+                apiBusy = false
+                apiMessage = "API disconnected. Saved token retained."
+            }.addOnFailureListener { error ->
+                apiBusy = false
+                apiMessage = error.localizedMessage ?: "Could not disconnect API."
+            }
+    }
 
     fun loadRequests(source: Source, append: Boolean = false) {
         val base = db.collection("accountRequests")
@@ -1279,6 +1357,17 @@ private fun UsersScreen(onBack: () -> Unit) {
                     Text(if(u.uid in online) "● ONLINE" else "○ OFFLINE",color=if(u.uid in online) Color(0xFF5BE3A0) else Color(0xFF9BAAC0),fontSize=9.sp,fontWeight=FontWeight.Bold)
                 }
                 StatusPill(u.status)
+                OutlinedButton(
+                    onClick = { openApiManagement(u) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8BC5FF)),
+                    border = BorderStroke(1.dp, Color(0xFF2878C8)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.VpnKey, null, tint = Color(0xFF8BC5FF))
+                    Spacer(Modifier.width(8.dp))
+                    Text("API MANAGEMENT", fontWeight = FontWeight.ExtraBold, letterSpacing = .7.sp)
+                }
                 Row {
                     TextButton(onClick = {
                         val userEmail = u.email.trim()
@@ -1370,6 +1459,56 @@ private fun UsersScreen(onBack: () -> Unit) {
         }
     }){Text("CREATE")}},dismissButton={TextButton(onClick={add=false}){Text("CANCEL")}})
     target?.let { u -> AlertDialog(onDismissRequest={target=null},title={Text("EDIT NAME")},text={OutlinedTextField(value=edit,onValueChange={edit=it},label={Text("Full name")})},confirmButton={TextButton(onClick={saveUserChange(u.uid,mapOf("fullName" to edit.trim()),"Name updated."){target=null}}){Text("SAVE")}},dismissButton={TextButton(onClick={target=null}){Text("CANCEL")}}) }
+    apiTarget?.let { user ->
+        AlertDialog(
+            onDismissRequest = { if (!apiBusy) apiTarget = null },
+            title = {
+                Column {
+                    Text("API MANAGEMENT", color = Navy, fontWeight = FontWeight.ExtraBold)
+                    Text(user.name + "  •  " + user.email, color = Muted, fontSize = 10.sp)
+                }
+            },
+            text = {
+                Column {
+                    if (!apiLoaded) {
+                        CircularProgressIndicator(color = Blue, modifier = Modifier.size(28.dp))
+                        Text("Loading saved API settings…", color = Muted, fontSize = 11.sp)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("PHONYVA API STATUS", modifier = Modifier.weight(1f), color = Navy, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            StatusPill(if (apiConnected) "CONNECTED" else "DISCONNECTED")
+                        }
+                        OutlinedTextField(
+                            value = apiToken,
+                            onValueChange = { apiToken = it },
+                            label = { Text("User's Phonyva API token") },
+                            singleLine = true,
+                            visualTransformation = if (apiShowToken) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                TextButton(onClick = { apiShowToken = !apiShowToken }) {
+                                    Text(if (apiShowToken) "HIDE" else "SHOW", fontSize = 9.sp)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                        )
+                        Text("Changes affect only this user's saved API configuration.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (apiMessage.isNotBlank()) Text(apiMessage, color = if (apiMessage.contains("failed", true) || apiMessage.contains("could not", true)) Color(0xFFB3261E) else Blue, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(enabled = apiLoaded && !apiBusy && apiToken.isNotBlank(), onClick = { verifyAndSaveUserApi(user) }) {
+                        Text(if (apiConnected) "SAVE & CONNECT" else "CONNECT & VERIFY")
+                    }
+                    if (apiConnected) TextButton(enabled = !apiBusy, onClick = { disconnectUserApi(user) }) {
+                        Text("DISCONNECT", color = Color(0xFFB3261E))
+                    }
+                    TextButton(enabled = !apiBusy, onClick = { apiTarget = null }) { Text("CLOSE") }
+                }
+            }
+        )
+    }
     warn?.let { u -> AlertDialog(onDismissRequest={warn=null},title={Text("WARNING ⚠️")},text={Column {
         Row(verticalAlignment=Alignment.CenterVertically){Text("Warning ON",Modifier.weight(1f));Switch(checked=enabled,onCheckedChange={enabled=it})}
         OutlinedTextField(value=wt,onValueChange={wt=it},label={Text("Title")})
