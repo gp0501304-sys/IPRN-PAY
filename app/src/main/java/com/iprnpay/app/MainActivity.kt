@@ -584,7 +584,7 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
-                    if (selectedTab == 0) ReferralEarningSection(uid = currentUid, isAdmin = isAdmin)
+                    if (selectedTab == 0) { SupportContactSection(); ReferralEarningSection(uid = currentUid, isAdmin = isAdmin) }
                     if (selectedTab == 0 && isAdmin && showPaymentsManagement) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { showPaymentsManagement = false }) {
@@ -672,17 +672,55 @@ private fun DashboardScreen(
 
 
 @Composable
-private fun ReferralEarningSection(uid: String, isAdmin: Boolean) {
-    var opened by remember { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth().clickable { opened = true }, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.AccountBalanceWallet, null, tint = Blue, modifier = Modifier.size(32.dp))
+private fun SupportContactSection() {
+    val context = LocalContext.current
+    var contact by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try {
+            val doc = withContext(Dispatchers.IO) {
+                com.google.android.gms.tasks.Tasks.await(db.collection("appSettings").document("support").get(Source.CACHE))
+            }
+            contact = doc.getString("contactUrl") ?: doc.getString("url") ?: doc.getString("whatsappUrl") ?: doc.getString("phone") ?: doc.getString("email") ?: ""
+            if (contact.isBlank()) {
+                val fresh = withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(db.collection("appSettings").document("support").get(Source.SERVER))
+                }
+                contact = fresh.getString("contactUrl") ?: fresh.getString("url") ?: fresh.getString("whatsappUrl") ?: fresh.getString("phone") ?: fresh.getString("email") ?: ""
+            }
+        } catch (_: Exception) { }
+    }
+    Card(modifier = Modifier.fillMaxWidth().clickable {
+        val target = if (contact.startsWith("+") || contact.all { it.isDigit() }) "https://wa.me/" + contact.filter { it.isDigit() } else if (contact.contains("@") && !contact.startsWith("http")) "mailto:" + contact else contact
+        if (target.isNotBlank()) {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(target))) }
+        } else android.widget.Toast.makeText(context, "Support contact is not configured.", android.widget.Toast.LENGTH_LONG).show()
+    }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF1FC))) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.SupportAgent, null, tint = Blue, modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("REFER EARNING", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                Text(if (isAdmin) "Manage referrals and view all commissions" else "View your referral earnings", color = Muted, fontSize = 10.sp)
+                Text("SUPPORT CONTACT", color = Navy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Contact support for help", color = Muted, fontSize = 10.sp)
             }
             Icon(Icons.Default.ChevronRight, null, tint = Blue)
+        }
+    }
+}
+
+@Composable
+private fun ReferralEarningSection(uid: String, isAdmin: Boolean) {
+    var opened by remember { mutableStateOf(false) }
+    val transition = rememberInfiniteTransition(label = "referralGlow")
+    val glow by transition.animateFloat(0.25f, 0.9f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "glow")
+    Card(modifier = Modifier.fillMaxWidth().clickable { opened = true }.border(2.dp, Gold.copy(alpha = glow), RoundedCornerShape(18.dp)), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4D6))) {
+        Row(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFFFF8E7), Color(0xFFFFD978), Color(0xFFFFF0C2)))).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.AccountBalanceWallet, null, tint = Color(0xFF9A6200), modifier = Modifier.size(32.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("REFER EARNING", color = Color(0xFF754700), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text(if (isAdmin) "Manage referrals and view all commissions" else "View your referral earnings", color = Color(0xFF805D25), fontSize = 10.sp)
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = Color(0xFF9A6200))
         }
     }
     if (opened) ReferralEarningDialog(uid, isAdmin) { opened = false }
@@ -700,6 +738,18 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
     var refreshedAt by remember { mutableStateOf("") }
     var referredUid by remember { mutableStateOf("") }
     var referrerUid by remember { mutableStateOf(uid) }
+    var availableUsers by remember { mutableStateOf<List<PanelUser>>(emptyList()) }
+    var referrerMenu by remember { mutableStateOf(false) }
+    var referredMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(isAdmin) {
+        if (isAdmin) try {
+            var docs = withContext(Dispatchers.IO) { com.google.android.gms.tasks.Tasks.await(db.collection("users").get(Source.CACHE)) }.documents
+            if (docs.isEmpty()) docs = withContext(Dispatchers.IO) { com.google.android.gms.tasks.Tasks.await(db.collection("users").get(Source.SERVER)) }.documents
+            availableUsers = docs.filter { it.exists() && it.getString("status")?.lowercase() == "active" }.map { doc ->
+                PanelUser(doc.id, doc.getString("fullName") ?: doc.getString("name") ?: doc.getString("email") ?: "User", doc.getString("email") ?: "")
+            }.sortedBy { it.name.lowercase() }
+        } catch (error: Exception) { notice = error.localizedMessage ?: "Could not load registered users." }
+    }
     var percent by remember { mutableStateOf("5") }
 
     fun refresh() {
@@ -762,7 +812,7 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
         val targetUid = referredUid.trim()
         val rate = percent.toDoubleOrNull()
         if (refUid.isBlank() || targetUid.isBlank() || refUid == targetUid || rate == null || rate !in 0.0..100.0) {
-            notice = "Enter two different user UIDs and a commission from 0 to 100."
+            notice = "Choose two different registered users and enter commission from 0 to 100."
             return
         }
         saving = true
@@ -836,8 +886,18 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("ADD / UPDATE REFERRAL", color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            OutlinedTextField(referrerUid, { referrerUid = it }, label = { Text("Referring user UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            OutlinedTextField(referredUid, { referredUid = it }, label = { Text("Referred client UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            ExposedDropdownMenuBox(expanded = referrerMenu, onExpandedChange = { referrerMenu = !referrerMenu }) {
+                                OutlinedTextField(value = availableUsers.firstOrNull { it.uid == referrerUid }?.let { it.name + " • " + it.email } ?: "", onValueChange = {}, readOnly = true, label = { Text("Select referring user") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = referrerMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true)
+                                ExposedDropdownMenu(expanded = referrerMenu, onDismissRequest = { referrerMenu = false }) {
+                                    availableUsers.forEach { user -> DropdownMenuItem(text = { Column { Text(user.name); Text(user.email, fontSize = 10.sp, color = Muted) } }, onClick = { referrerUid = user.uid; referrerMenu = false }) }
+                                }
+                            }
+                            ExposedDropdownMenuBox(expanded = referredMenu, onExpandedChange = { referredMenu = !referredMenu }) {
+                                OutlinedTextField(value = availableUsers.firstOrNull { it.uid == referredUid }?.let { it.name + " • " + it.email } ?: "", onValueChange = {}, readOnly = true, label = { Text("Select referred client") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = referredMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true)
+                                ExposedDropdownMenu(expanded = referredMenu, onDismissRequest = { referredMenu = false }) {
+                                    availableUsers.filter { it.uid != referrerUid }.forEach { user -> DropdownMenuItem(text = { Column { Text(user.name); Text(user.email, fontSize = 10.sp, color = Muted) } }, onClick = { referredUid = user.uid; referredMenu = false }) }
+                                }
+                            }
                             OutlinedTextField(percent, { percent = it }, label = { Text("Commission %") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                             Button(onClick = { saveAssignment() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                                 Text(if (saving) "SAVING..." else "SAVE REFERRAL")
