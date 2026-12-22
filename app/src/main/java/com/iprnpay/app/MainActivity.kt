@@ -918,11 +918,14 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            Modifier.fillMaxWidth(0.99f).heightIn(min = 560.dp, max = 820.dp),
+            Modifier.fillMaxWidth(0.99f).fillMaxHeight(0.94f),
             shape = RoundedCornerShape(28.dp),
             color = Pale
         ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("REFER EARNING", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -981,7 +984,7 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("REFERRAL DETAILS", color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (rows.isEmpty() && !loading) Text("No referral balance data found. Check assignments and API tokens.", color = Muted, fontSize = 11.sp)
                     rows.forEachIndexed { index, item ->
                         val cardPalette = listOf(
