@@ -616,7 +616,24 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         ) {
             tabs.forEach { tab ->
                 val active = selectedTab == tab
-                Surface(onClick = { selectedTab = tab }, color = if (active) Color(0xFF1C5792) else Color(0xFF102D5B),
+                Surface(onClick = {
+                    selectedTab = tab
+                    // A WebView can retain a stale vertical offset after being hidden while
+                    // sibling tabs are displayed. Restore the selected page to its true top
+                    // after Compose has made its tab container visible again.
+                    webViews[tab]?.let { browser ->
+                        browser.postDelayed({
+                            if (browser.isAttachedToWindow && browser.visibility == View.VISIBLE) {
+                                browser.requestLayout()
+                                browser.scrollTo(0, 0)
+                                browser.evaluateJavascript(
+                                    "(function(){try{window.scrollTo(0,0);if(document.scrollingElement)document.scrollingElement.scrollTop=0;}catch(e){}})()",
+                                    null
+                                )
+                            }
+                        }, 180)
+                    }
+                }, color = if (active) Color(0xFF1C5792) else Color(0xFF102D5B),
                     shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp,
                         if (active) Color(0xFFFFD36A) else Color(0xFF49688F))) {
                     Row(Modifier.padding(start = 11.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
