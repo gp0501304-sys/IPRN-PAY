@@ -97,14 +97,21 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /referralAssignments/{assignmentId} {
-      // Referral assignments and commission settings are managed only by admins.
-      // Authenticated users obtain scoped, token-free data through callable functions.
-      allow read, write: if isAdmin();
+      // Admins manage assignments. A referring user can read only assignments
+      // whose referrerUid matches their authenticated UID.
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.referrerUid == request.auth.uid);
+      allow create, update, delete: if isAdmin();
     }
     match /privateClientApiConfigs/{userId} {
-      // Each client owns and manages their API token. Active admins may read it
-      // server-side in the app to display that client's live Phonyva balance.
-      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      // Referral users may read the referred client's API config directly so
+      // the app can call Phonyva without Cloud Functions. This exposes the API
+      // token to the assigned referrer; grant this only with that understanding.
+      allow read: if signedIn() && (
+        request.auth.uid == userId
+        || isAdmin()
+        || exists(/databases/$(database)/documents/referralAssignments/$(request.auth.uid + "_" + userId))
+      );
       allow create, update, delete: if signedIn() && request.auth.uid == userId;
     }
     match /accountRequests/{requestId} {
