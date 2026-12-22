@@ -691,6 +691,7 @@ private data class ReferralLine(val id: String, val referrerUid: String, val ref
 
 @Composable
 private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<ReferralLine>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -702,46 +703,131 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
 
     fun refresh() {
         loading = true
-        FirebaseFunctions.getInstance().getHttpsCallable("getReferralSnapshot").call()
-            .addOnSuccessListener { result ->
-                @Suppress("UNCHECKED_CAST")
-                val data = result.data as? Map<String, Any?> ?: emptyMap()
-                @Suppress("UNCHECKED_CAST")
-                val list = data["referrals"] as? List<Map<String, Any?>> ?: emptyList()
-                rows = list.mapNotNull { item ->
-                    val balance = (item["balance"] as? Number)?.toDouble() ?: return@mapNotNull null
-                    val rate = (item["commissionPercent"] as? Number)?.toDouble() ?: 0.0
-                    ReferralLine(item["id"].toString(), item["referrerUid"].toString(), item["referrerName"].toString(), item["referredUid"].toString(), item["referredName"].toString(), item["currency"]?.toString() ?: "USD", balance, rate, balance * rate / 100.0)
+        notice = ""
+        scope.launch {
+            try {
+                val assignments = withContext(Dispatchers.IO) {
+                    val query = if (isAdmin) {
+                        db.collection("referralAssignments").get(Source.SERVER)
+                    } else {
+                        db.collection("referralAssignments").whereEqualTo("referrerUid", uid).get(Source.SERVER)
+                    }
+                    com.google.android.gms.tasks.Tasks.await(query)
                 }
+                val refreshed = mutableListOf<ReferralLine>()
+                for (assignment in assignments.documents) {
+                    val refUid = assignment.getString("referrerUid").orEmpty()
+                    val targetUid = assignment.getString("referredUid").orEmpty()
+                    if (refUid.isBlank() || targetUid.isBlank()) continue
+                    val percentValue = assignment.getDouble("commissionPercent") ?: 0.0
+                    val config = withContext(Dispatchers.IO) {
+                        com.google.android.gms.tasks.Tasks.await(
+                            db.collection("privateClientApiConfigs").document(targetUid).get(Source.SERVER)
+                        )
+                    }
+                    val token = config.getString("token").orEmpty()
+                    if (token.isBlank() || config.getBoolean("enabled") == false) continue
+                    val json = phonyvaApiGet(token, "balance")
+                    val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                    val refName = assignment.getString("referrerName").orEmpty().ifBlank { refUid }
+                    val targetName = assignment.getString("referredName").orEmpty().ifBlank { targetUid }
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val currency = item.optString("currency", "USD").uppercase()
+                        if (currency != "USD" && currency != "INR") continue
+                        val available = item.optDouble("available", item.optString("available").toDoubleOrNull() ?: 0.0)
+                        val processing = item.optDouble("processing", item.optString("processing").toDoubleOrNull() ?: 0.0)
+                        val balance = available + processing
+                        refreshed.add(
+                            ReferralLine(
+                                assignment.id, refUid, refName, targetUid, targetName,
+                                currency, balance, percentValue, balance * percentValue / 100.0
+                            )
+                        )
+                    }
+                }
+                rows = refreshed
                 refreshedAt = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+            } catch (error: Exception) {
+                notice = error.localizedMessage ?: "Could not refresh referral balances. Check Firestore Rules and API access."
+            } finally {
                 loading = false
-            }.addOnFailureListener { loading = false; notice = it.localizedMessage ?: "Referral service unavailable. Deploy Cloud Functions first." }
+            }
+        }
     }
+
     fun saveAssignment() {
+        val refUid = referrerUid.trim()
+        val targetUid = referredUid.trim()
         val rate = percent.toDoubleOrNull()
-        if (referrerUid.isBlank() || referredUid.isBlank() || rate == null || rate !in 0.0..100.0) { notice = "Enter both user IDs and a commission from 0 to 100."; return }
+        if (refUid.isBlank() || targetUid.isBlank() || refUid == targetUid || rate == null || rate !in 0.0..100.0) {
+            notice = "Enter two different user UIDs and a commission from 0 to 100."
+            return
+        }
         saving = true
-        FirebaseFunctions.getInstance().getHttpsCallable("saveReferralAssignment").call(mapOf("referrerUid" to referrerUid.trim(), "referredUid" to referredUid.trim(), "commissionPercent" to rate))
-            .addOnSuccessListener { saving = false; referredUid = ""; notice = "Referral saved."; refresh() }
-            .addOnFailureListener { saving = false; notice = it.localizedMessage ?: "Could not save referral." }
+        notice = ""
+        scope.launch {
+            try {
+                val refDoc = withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(db.collection("users").document(refUid).get(Source.SERVER))
+                }
+                val targetDoc = withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(db.collection("users").document(targetUid).get(Source.SERVER))
+                }
+                require(refDoc.exists() && targetDoc.exists()) { "Both user accounts must exist." }
+                val refName = refDoc.getString("fullName") ?: refDoc.getString("name") ?: refDoc.getString("email") ?: refUid
+                val targetName = targetDoc.getString("fullName") ?: targetDoc.getString("name") ?: targetDoc.getString("email") ?: targetUid
+                withContext(Dispatchers.IO) {
+                    com.google.android.gms.tasks.Tasks.await(
+                        db.collection("referralAssignments").document("${refUid}_${targetUid}").set(
+                            mapOf(
+                                "referrerUid" to refUid,
+                                "referredUid" to targetUid,
+                                "referrerName" to refName,
+                                "referredName" to targetName,
+                                "commissionPercent" to rate,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            ),
+                            SetOptions.merge()
+                        )
+                    )
+                }
+                referredUid = ""
+                notice = "Referral assignment saved."
+                refresh()
+            } catch (error: Exception) {
+                notice = error.localizedMessage ?: "Could not save referral assignment."
+            } finally {
+                saving = false
+            }
+        }
     }
+
     LaunchedEffect(uid, isAdmin) { refresh() }
     Dialog(onDismissRequest = onClose) {
         Surface(Modifier.fillMaxWidth().heightIn(max = 680.dp), shape = RoundedCornerShape(22.dp), color = Pale) {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("REFER EARNING", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold); Text(if (isAdmin) "Global referral overview" else "Your referral overview", color = Muted, fontSize = 10.sp) }
+                    Column(Modifier.weight(1f)) {
+                        Text("REFER EARNING", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(if (isAdmin) "Global referral overview" else "Your referral overview", color = Muted, fontSize = 10.sp)
+                    }
                     IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Current balance × commission percentage", color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, null); Text("REFRESH", fontSize = 10.sp) }
+                    Text("Current API balance × commission percentage", color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { refresh() }, enabled = !loading) {
+                        Icon(Icons.Default.Refresh, null); Text("REFRESH", fontSize = 10.sp)
+                    }
                 }
-                val total = rows.sumOf { it.earning }
+                val totals = rows.groupBy { it.currency }.mapValues { entry -> entry.value.sumOf { it.earning } }
                 Card(colors = CardDefaults.cardColors(containerColor = Navy)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Text(if (isAdmin) "GLOBAL REFERRAL EARNINGS" else "YOUR TOTAL REFERRAL EARNINGS", color = Color.White, fontSize = 10.sp)
-                        Text(String.format(java.util.Locale.US, "%.2f", total), color = Gold, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                        totals.forEach { (currency, amount) ->
+                            Text("$currency " + String.format(java.util.Locale.US, "%.2f", amount), color = Gold, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        if (totals.isEmpty()) Text("No balance data", color = Color.White, fontSize = 13.sp)
                     }
                 }
                 if (isAdmin) {
@@ -752,26 +838,30 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                             OutlinedTextField(referrerUid, { referrerUid = it }, label = { Text("Referring user UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedTextField(referredUid, { referredUid = it }, label = { Text("Referred client UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             OutlinedTextField(percent, { percent = it }, label = { Text("Commission %") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                            Button(onClick = { saveAssignment() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "SAVING..." else "SAVE REFERRAL") }
+                            Button(onClick = { saveAssignment() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (saving) "SAVING..." else "SAVE REFERRAL")
+                            }
                         }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("REFERRAL DETAILS", color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    if (rows.isEmpty() && !loading) Text("No referral assignments found.", color = Muted, fontSize = 11.sp)
+                    if (rows.isEmpty() && !loading) Text("No referral balance data found. Check assignments and API tokens.", color = Muted, fontSize = 11.sp)
                     rows.forEach { item ->
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                Text(item.referredName.ifBlank { item.referredUid }, color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                if (isAdmin) Text("Referring user: " + item.referrerName.ifBlank { item.referrerUid }, color = Muted, fontSize = 9.sp)
+                                Text(item.referredName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                if (isAdmin) Text("Referring user: " + item.referrerName, color = Muted, fontSize = 9.sp)
                                 Text("API balance: " + item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.balance), color = Blue, fontSize = 10.sp)
                                 Text("Commission: " + item.percent + "%  •  Earning: " + item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.earning), color = Navy, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                             }
                         }
                     }
-                    if (isAdmin) rows.groupBy { it.referrerName.ifBlank { it.referrerUid } }.forEach { (name, entries) ->
-                        Text(name + " total: " + String.format(java.util.Locale.US, "%.2f", entries.sumOf { it.earning }), color = Blue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    if (isAdmin) rows.groupBy { it.referrerName }.forEach { (name, entries) ->
+                        Text(name + " total: " + entries.groupBy { it.currency }.entries.joinToString(" • ") { (currency, values) ->
+                            currency + " " + String.format(java.util.Locale.US, "%.2f", values.sumOf { it.earning })
+                        }, color = Blue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                     }
                 }
                 if (refreshedAt.isNotBlank()) Text("Last refreshed: " + refreshedAt, color = Muted, fontSize = 9.sp)
@@ -780,7 +870,6 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
         }
     }
 }
-
 
 @Composable
 private fun PanelScreen(
