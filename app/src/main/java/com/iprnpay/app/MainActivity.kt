@@ -1273,10 +1273,10 @@ private fun UsersScreen(onBack: () -> Unit) {
         if (hasMoreRequests) OutlinedButton(onClick = { loadMoreRequests() }, modifier = Modifier.fillMaxWidth()) { Text("LOAD MORE REQUESTS") }
         SectionHeading("REGISTERED USERS",users.size.toString()+" LOADED")
         users.forEach { u ->
-            Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(listOf(Color(0xFFEAF3FF),Color(0xFFFFF1E5),Color(0xFFEAF8F0),Color(0xFFF3ECFF))[users.indexOf(u)%4],RoundedCornerShape(16.dp)).border(1.dp,Color(0xFFD7E2F2),RoundedCornerShape(16.dp)).padding(13.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom=9.dp).background(Color(0xFF101A2D),RoundedCornerShape(18.dp)).border(1.dp,listOf(Color(0xFF2878C8),Color(0xFF7956C8),Color(0xFF168C88),Color(0xFFB77932))[users.indexOf(u)%4],RoundedCornerShape(18.dp)).padding(14.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)){Text(u.name,color=Navy,fontWeight=FontWeight.Bold);Text(u.email,color=Muted,fontSize=10.sp)}
-                    Text(if(u.uid in online) "● ONLINE" else "○ OFFLINE",color=if(u.uid in online) Color(0xFF16834A) else Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    Column(Modifier.weight(1f)){Text(u.name,color=Color(0xFFF1F6FF),fontWeight=FontWeight.ExtraBold,fontSize=15.sp);Text(u.email,color=Color(0xFF9CB4D2),fontSize=10.sp)}
+                    Text(if(u.uid in online) "● ONLINE" else "○ OFFLINE",color=if(u.uid in online) Color(0xFF5BE3A0) else Color(0xFF9BAAC0),fontSize=9.sp,fontWeight=FontWeight.Bold)
                 }
                 StatusPill(u.status)
                 Row {
