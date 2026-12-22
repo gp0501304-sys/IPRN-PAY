@@ -8,6 +8,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -728,6 +729,7 @@ private fun ReferralEarningSection(uid: String, isAdmin: Boolean) {
 
 private data class ReferralLine(val id: String, val referrerUid: String, val referrerName: String, val referredUid: String, val referredName: String, val currency: String, val balance: Double, val percent: Double, val earning: Double)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
