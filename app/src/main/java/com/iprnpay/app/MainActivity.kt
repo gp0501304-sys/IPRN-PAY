@@ -796,7 +796,10 @@ private fun PanelScreen(
         }
     }
 
-    Box(modifier.background(Color.White)) {
+    // Give the browser a stable, full-size parent. Some authenticated sites replace
+    // their document after login; explicitly re-apply the measured Android view bounds
+    // so the WebView cannot remain at the height of its initial login page.
+    Box(modifier.fillMaxSize().background(Color.White)) {
         key(panelWebViewGeneration) {
         AndroidView(
             factory = { ctx ->
@@ -806,6 +809,12 @@ private fun PanelScreen(
                 }
                 ProfileStore.getInstance().getOrCreateProfile(profileName)
                 WebView(ctx).apply {
+                    layoutParams = android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    minimumHeight = 0
+                    minimumWidth = 0
                     WebViewCompat.setProfile(this, profileName)
                     configurePanelWebView(this, desktopMode)
                     val profileCookies = WebViewCompat.getProfile(this).cookieManager
@@ -823,7 +832,21 @@ private fun PanelScreen(
                             super.onPageCommitVisible(view, url)
                             view.setBackgroundColor(android.graphics.Color.WHITE)
                             view.visibility = android.view.View.VISIBLE
-                            view.post { view.invalidate(); view.requestLayout() }
+                            // Re-measure after redirects/document replacement (notably after
+                            // authentication), while leaving the site's DOM and session intact.
+                            view.post {
+                                val parent = view.parent as? android.view.View
+                                val params = view.layoutParams
+                                if (params.width != android.view.ViewGroup.LayoutParams.MATCH_PARENT ||
+                                    params.height != android.view.ViewGroup.LayoutParams.MATCH_PARENT) {
+                                    params.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                    params.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                    view.layoutParams = params
+                                }
+                                parent?.requestLayout()
+                                view.requestLayout()
+                                view.invalidate()
+                            }
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -840,6 +863,25 @@ private fun PanelScreen(
 
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
+                            // Login flows often swap the page shell without changing the
+                            // native WebView. Notify responsive layouts after the final page
+                            // has settled, then refresh the native measurement.
+                            view.evaluateJavascript("""
+                                (function() {
+                                    window.dispatchEvent(new Event('resize'));
+                                    if (window.visualViewport) {
+                                        window.visualViewport.dispatchEvent(new Event('resize'));
+                                    }
+                                    requestAnimationFrame(function() {
+                                        window.dispatchEvent(new Event('resize'));
+                                    });
+                                })();
+                            """.trimIndent(), null)
+                            view.post {
+                                view.requestLayout()
+                                view.invalidate()
+                                (view.parent as? android.view.View)?.requestLayout()
+                            }
                             if (latestDesktopMode.value) {
                                 val desktopViewportScript = """
                                     (function() {
@@ -870,7 +912,21 @@ private fun PanelScreen(
             update = { browser ->
                 browser.visibility = if (selectedTab == 1) android.view.View.VISIBLE else android.view.View.GONE
                 if (selectedTab == 1) browser.onResume() else browser.onPause()
+                val browserParams = browser.layoutParams
+                if (browserParams.width != android.view.ViewGroup.LayoutParams.MATCH_PARENT ||
+                    browserParams.height != android.view.ViewGroup.LayoutParams.MATCH_PARENT) {
+                    browserParams.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    browserParams.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    browser.layoutParams = browserParams
+                }
                 configurePanelWebView(browser, desktopMode)
+                if (selectedTab == 1) {
+                    browser.post {
+                        browser.requestLayout()
+                        browser.invalidate()
+                        (browser.parent as? android.view.View)?.requestLayout()
+                    }
+                }
                 if (appliedDesktopMode != desktopMode) {
                     appliedDesktopMode = desktopMode
                     val activeUrl = browser.url?.takeIf { it.isNotBlank() } ?: currentUrl
