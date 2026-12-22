@@ -538,6 +538,7 @@ private fun DashboardScreen(
 ) {
     var showAppUpdateManagement by rememberSaveable { mutableStateOf(false) }
     var showPaymentsManagement by rememberSaveable { mutableStateOf(false) }
+    var showReferralManagement by rememberSaveable { mutableStateOf(false) }
     val clientTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MY MESSEGES")
     val adminTabs = listOf("ME", "PANAL", "IG CREATE", "MY NUMBERS", "MESSEGES", "ADMIN")
     val tabs = if (isAdmin) adminTabs else clientTabs
@@ -586,7 +587,7 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
-                    if (selectedTab == 0) { AdminClientChatSection(uid = currentUid, isAdmin = isAdmin); ReferralEarningSection(uid = currentUid, isAdmin = isAdmin) }
+                    if (selectedTab == 0) { AdminClientChatSection(uid = currentUid, isAdmin = isAdmin); ReferralEarningSection(uid = currentUid, isAdmin = false) }
                     if (selectedTab == 0 && isAdmin && showPaymentsManagement) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { showPaymentsManagement = false }) {
@@ -638,6 +639,21 @@ private fun DashboardScreen(
                                 Text("ADMIN", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                 Text("Administrator tools", color = Muted, fontSize = 11.sp)
                                 Spacer(Modifier.height(14.dp))
+                                Row(Modifier.fillMaxWidth().clickable { showReferralManagement = true }
+                                    .background(Brush.linearGradient(listOf(Color(0xFFFFF3D2), Color(0xFFFFD978))), RoundedCornerShape(16.dp))
+                                    .border(1.dp, Color(0xFFEAC15D), RoundedCornerShape(16.dp))
+                                    .padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).background(Color(0x66FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.AccountBalanceWallet, null, tint = Color(0xFF8A5700), modifier = Modifier.size(25.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("MANAGE REFERRAL", color = Color(0xFF754700), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text("Assignments, API details, commissions and global earnings", color = Color(0xFF805D25), fontSize = 10.sp)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Color(0xFF9A6200))
+                                }
+                                Spacer(Modifier.height(12.dp))
                                 Row(Modifier.fillMaxWidth().clickable(onClick = onOpenUsers).background(Color(0xFFF1F5FC), RoundedCornerShape(16.dp)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(44.dp).background(Color(0xFFFFF1D1), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Blue, modifier = Modifier.size(25.dp)) }
                                     Spacer(Modifier.width(12.dp))
@@ -669,6 +685,9 @@ private fun DashboardScreen(
             }
         }
     }
+    if (showReferralManagement && isAdmin) {
+        ReferralEarningDialog(uid = currentUid, isAdmin = true, onClose = { showReferralManagement = false })
+    }
 }
 
 
@@ -683,12 +702,12 @@ private fun ReferralEarningSection(uid: String, isAdmin: Boolean) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("REFER EARNING", color = Color(0xFF754700), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                Text(if (isAdmin) "Manage referrals and view all commissions" else "View your referral earnings", color = Color(0xFF805D25), fontSize = 10.sp)
+                Text("View your referral earnings", color = Color(0xFF805D25), fontSize = 10.sp)
             }
             Icon(Icons.Default.ChevronRight, null, tint = Color(0xFF9A6200))
         }
     }
-    if (opened) ReferralEarningDialog(uid, isAdmin) { opened = false }
+    if (opened) ReferralEarningDialog(uid, false) { opened = false }
 }
 
 private data class ReferralLine(val id: String, val referrerUid: String, val referrerName: String, val referredUid: String, val referredName: String, val currency: String, val balance: Double, val percent: Double, val earning: Double)
