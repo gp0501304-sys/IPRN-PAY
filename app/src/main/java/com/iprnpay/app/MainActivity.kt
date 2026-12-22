@@ -784,8 +784,7 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                     )
                 }
                 apiConfigCache.remove(targetUid)
-                notice = "Referred client's Phonyva API connected and saved."
-                refresh()
+                notice = "Referred client's Phonyva API connected and saved. Tap REFRESH to update balances."
             } catch (error: Exception) {
                 notice = error.localizedMessage ?: "Could not verify or save the referred client's API token."
             } finally { apiSaving = false }
