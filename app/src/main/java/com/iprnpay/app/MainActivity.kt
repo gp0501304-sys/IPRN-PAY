@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.FirebaseApp
@@ -704,6 +705,8 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
     var referredUid by remember { mutableStateOf("") }
     var referrerUid by remember { mutableStateOf(uid) }
     var availableUsers by remember { mutableStateOf<List<PanelUser>>(emptyList()) }
+    // Keep API configuration snapshots for this dialog session; refresh balance data without re-reading unchanged configs.
+    val apiConfigCache = remember { mutableMapOf<String, DocumentSnapshot>() }
     var referrerMenu by remember { mutableStateOf(false) }
     var referredMenu by remember { mutableStateOf(false) }
     LaunchedEffect(isAdmin) {
@@ -736,11 +739,14 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                     val targetUid = assignment.getString("referredUid").orEmpty()
                     if (refUid.isBlank() || targetUid.isBlank()) continue
                     val percentValue = assignment.getDouble("commissionPercent") ?: 0.0
-                    val config = withContext(Dispatchers.IO) {
-                        com.google.android.gms.tasks.Tasks.await(
-                            db.collection("privateClientApiConfigs").document(targetUid).get(Source.SERVER)
-                        )
-                    }
+                    val config = apiConfigCache[targetUid] ?: withContext(Dispatchers.IO) {
+                        val ref = db.collection("privateClientApiConfigs").document(targetUid)
+                        val cached = try {
+                            com.google.android.gms.tasks.Tasks.await(ref.get(Source.CACHE))
+                        } catch (_: Exception) { null }
+                        if (cached != null && cached.exists()) cached
+                        else com.google.android.gms.tasks.Tasks.await(ref.get(Source.SERVER))
+                    }.also { apiConfigCache[targetUid] = it }
                     val token = config.getString("token").orEmpty()
                     if (token.isBlank() || config.getBoolean("enabled") == false) continue
                     val json = phonyvaApiGet(token, "balance")
@@ -836,8 +842,15 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
     }
 
     LaunchedEffect(uid, isAdmin) { refresh() }
-    Dialog(onDismissRequest = onClose) {
-        Surface(Modifier.fillMaxWidth(0.98f).heightIn(min = 560.dp, max = 820.dp), shape = RoundedCornerShape(28.dp), color = Pale) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            Modifier.fillMaxWidth(0.99f).heightIn(min = 560.dp, max = 820.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = Pale
+        ) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
