@@ -241,8 +241,7 @@ internal fun MyNumbersSection(uid: String) {
         verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("MY NUMBERS", color = numbersNavy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                Text("YOUR PHONYVA ALLOCATIONS", color = numbersMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("MY NUMBERS", color = numbersNavy, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.1.sp)
             }
             Text("${combinedNumbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
