@@ -271,14 +271,23 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     }
 
     fun applyViewport(tab: Int, view: WebView) {
-        val preset = tabPresets[tab] ?: webPresets.first()
-        val density = context.resources.displayMetrics.density
-        val container = tabContainers[tab]
-        val frameWidth = container?.width?.takeIf { it > 0 } ?: (preset.viewportWidthDp * density).toInt()
-        val frameHeight = container?.height?.takeIf { it > 0 } ?: (preset.viewportHeightDp * density).toInt()
-        val width = (preset.viewportWidthDp * density).toInt().coerceAtMost(frameWidth)
-        val height = (preset.viewportHeightDp * density).toInt().coerceAtMost(frameHeight)
-        view.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
+        // Device presets describe the website's browser identity, not the physical
+        // AndroidView size. The WebView must always occupy the complete Compose
+        // viewport; centering a preset-sized native view can crop the page after
+        // switching tabs when the parent is remeasured.
+        val params = view.layoutParams as? FrameLayout.LayoutParams
+        if (params == null) {
+            view.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        } else {
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT
+            params.gravity = Gravity.TOP or Gravity.START
+            view.layoutParams = params
+        }
+        view.requestLayout()
     }
 
     fun applyTabPrivacy(tab: Int, view: WebView) {
@@ -395,10 +404,8 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     if (!url.isNullOrBlank() && allowed(url)) tabLastUrls[tab] = url
                     view.postDelayed({
                         if (!view.isAttachedToWindow) return@postDelayed
-                        view.evaluateJavascript(
-                            "(function(){try{var e=document.activeElement;if(e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA'||e.tagName==='SELECT'||e.isContentEditable||e.getAttribute('role')==='textbox'))e.blur();window.scrollTo(0,0);}catch(x){}})()",
-                            null
-                        )
+                        // Do not force the document to scroll to the top after every
+                        // navigation; preserve the website's own scroll and focus state.
                         view.clearFocus()
                         (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
                             ?.hideSoftInputFromWindow(view.windowToken, 0)
@@ -618,20 +625,15 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 val active = selectedTab == tab
                 Surface(onClick = {
                     selectedTab = tab
-                    // A WebView can retain a stale vertical offset after being hidden while
-                    // sibling tabs are displayed. Restore the selected page to its true top
-                    // after Compose has made its tab container visible again.
                     webViews[tab]?.let { browser ->
-                        browser.postDelayed({
-                            if (browser.isAttachedToWindow && browser.visibility == View.VISIBLE) {
-                                browser.requestLayout()
-                                browser.scrollTo(0, 0)
-                                browser.evaluateJavascript(
-                                    "(function(){try{window.scrollTo(0,0);if(document.scrollingElement)document.scrollingElement.scrollTop=0;}catch(e){}})()",
-                                    null
-                                )
+                        browser.post {
+                            browser.requestLayout()
+                            browser.bringToFront()
+                            (browser.parent as? View)?.let { container ->
+                                container.requestLayout()
+                                container.bringToFront()
                             }
-                        }, 180)
+                        }
                     }
                 }, color = if (active) Color(0xFF1C5792) else Color(0xFF102D5B),
                     shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp,
@@ -761,8 +763,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                             container.visibility = if (visible) View.VISIBLE else View.GONE
                             tabContainers[tab] = container
                             webViews[tab]?.let { browser ->
-                                browser.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-                                if (visible) applyViewport(tab, browser)
+                                browser.visibility = if (visible) View.VISIBLE else View.GONE
+                                if (visible) {
+                                    applyViewport(tab, browser)
+                                    browser.bringToFront()
+                                    container.bringToFront()
+                                }
                             }
                         }
                     )
