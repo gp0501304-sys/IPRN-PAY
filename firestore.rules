@@ -96,7 +96,12 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if isAdmin();
     }
-    match /referralAssignments/{assignmentId} {\n      // Referral assignments and commission settings are managed only by admins.\n      // Authenticated users obtain their scoped, token-free data through callable functions.\n      allow read, write: if isAdmin();\n    }\n    match /privateClientApiConfigs/{userId} {
+    match /referralAssignments/{assignmentId} {
+      // Referral assignments and commission settings are managed only by admins.
+      // Authenticated users obtain scoped, token-free data through callable functions.
+      allow read, write: if isAdmin();
+    }
+    match /privateClientApiConfigs/{userId} {
       // Each client owns and manages their API token. Active admins may read it
       // server-side in the app to display that client's live Phonyva balance.
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
