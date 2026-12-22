@@ -22,6 +22,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -605,7 +606,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(
+    Column(Modifier.fillMaxSize().clipToBounds().background(
         Brush.verticalGradient(listOf(Color(0xFF061B43), Color(0xFF124A82), Color(0xFF071A3D)))
     )) {
         Row(
@@ -717,13 +718,15 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             tabs.forEach { tab ->
                 key(tab) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
                         factory = { ctx ->
                             FrameLayout(ctx).apply {
+                                clipChildren = true
+                                clipToPadding = true
                                 setBackgroundColor(AndroidColor.WHITE)
                                 val profileName = tabProfiles[tab] ?: "iprn_ig_${UUID.randomUUID()}".also { tabProfiles[tab] = it }
                                 val preset = tabPresets[tab] ?: webPresets.first().also { tabPresets[tab] = it }
