@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -174,10 +176,7 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
             }
             if (hasUnread) ChatIncomingIndicator()
         }
-        if (selected != null || (!isAdmin && admin != null && expanded)) {
-            val peer = selected ?: admin
-            if (peer != null) PrivateChatConversation(uid, peer, if (isAdmin) "ADMIN" else "YOU") { if (isAdmin) selected = null else expanded = false }
-        } else if (!isAdmin) {
+        if (!isAdmin) {
             Button(
                 onClick = { expanded = true },
                 enabled = !loading && admin != null,
@@ -203,29 +202,65 @@ fun AdminClientChatSection(uid: String, isAdmin: Boolean) {
                     if (hasUnread) { Spacer(Modifier.width(8.dp)); ChatIncomingIndicator() }
                 }
             }
-            if (expanded) {
-                OutlinedTextField(value = filter, onValueChange = { filter = it }, modifier = Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("Search client name or email") })
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                clients.filter { it.name.contains(filter, true) || it.email.contains(filter, true) }
-                    .take(100).forEach { client ->
-                        Row(
-                            Modifier.fillMaxWidth().background(Color(0xFFF1F5FC), RoundedCornerShape(12.dp))
-                                .clickable { selected = client }.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(client.name, color = ChatNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(client.email.ifBlank { client.uid }, color = ChatMuted, fontSize = 10.sp)
-                            }
-                            if (client.uid in unreadClients) ChatIncomingIndicator()
-                            Text("OPEN CHAT  ›", color = ChatBlue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                        }
-                    }
-                if (!loading && clients.isEmpty()) Text("No client accounts found.", color = ChatMuted, fontSize = 12.sp)
-            }
+
         }
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFB3261E), fontSize = 11.sp)
+    }
+
+    // Render either support conversation in a compact floating dialog above the current dashboard.
+    if (expanded) {
+        Dialog(
+            onDismissRequest = { expanded = false; selected = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        ) {
+            Column(
+                Modifier.fillMaxWidth(0.94f).heightIn(max = 620.dp)
+                    .background(Color.White, RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xFFDCE5F2), RoundedCornerShape(22.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (isAdmin) "CLIENT CHAT" else "AGENT CHAT", color = ChatNavy, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(if (selected == null && isAdmin) "Choose a client to start chatting" else "Floating private conversation", color = ChatMuted, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = { expanded = false; selected = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close chat", tint = ChatNavy)
+                    }
+                }
+                val peer = selected ?: if (!isAdmin) admin else null
+                if (peer != null) {
+                    PrivateChatConversation(uid, peer, if (isAdmin) "ADMIN" else "YOU") {
+                        if (isAdmin) selected = null else { expanded = false; selected = null }
+                    }
+                } else if (isAdmin) {
+                    OutlinedTextField(value = filter, onValueChange = { filter = it }, modifier = Modifier.fillMaxWidth(),
+                        singleLine = true, label = { Text("Search client name or email") })
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        clients.filter { it.name.contains(filter, true) || it.email.contains(filter, true) }
+                            .take(100).forEach { client ->
+                                Row(
+                                    Modifier.fillMaxWidth().background(Color(0xFFF1F5FC), RoundedCornerShape(12.dp))
+                                        .clickable { selected = client }.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(client.name, color = ChatNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(client.email.ifBlank { client.uid }, color = ChatMuted, fontSize = 10.sp)
+                                    }
+                                    if (client.uid in unreadClients) ChatIncomingIndicator()
+                                    Text("OPEN CHAT  ›", color = ChatBlue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                }
+                            }
+                        if (!loading && clients.isEmpty()) Text("No client accounts found.", color = ChatMuted, fontSize = 12.sp)
+                    }
+                } else {
+                    Text(if (loading) "Connecting to agent…" else "Agent support is unavailable.", color = ChatMuted, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
 
