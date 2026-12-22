@@ -585,7 +585,7 @@ private fun DashboardScreen(
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (selectedTab == 0 || selectedTab == 4) PhonyvaApiSection(uid = currentUid, selectedTab = selectedTab)
-                    if (selectedTab == 0) { SupportContactSection(); ReferralEarningSection(uid = currentUid, isAdmin = isAdmin) }
+                    if (selectedTab == 0) { AdminClientChatSection(uid = currentUid, isAdmin = isAdmin); ReferralEarningSection(uid = currentUid, isAdmin = isAdmin) }
                     if (selectedTab == 0 && isAdmin && showPaymentsManagement) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { showPaymentsManagement = false }) {
@@ -614,7 +614,6 @@ private fun DashboardScreen(
                     } else if (selectedTab == 0 && !isAdmin) {
                         WithdrawalSection(uid = currentUid, userName = accountName, isAdmin = false)
                     }
-                    if (selectedTab == 0) AdminClientChatSection(uid = currentUid, isAdmin = isAdmin)
                 }
             }
             if (isAdmin) {
@@ -671,42 +670,6 @@ private fun DashboardScreen(
     }
 }
 
-
-@Composable
-private fun SupportContactSection() {
-    val context = LocalContext.current
-    var contact by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        try {
-            val doc = withContext(Dispatchers.IO) {
-                com.google.android.gms.tasks.Tasks.await(db.collection("appSettings").document("support").get(Source.CACHE))
-            }
-            contact = doc.getString("contactUrl") ?: doc.getString("url") ?: doc.getString("whatsappUrl") ?: doc.getString("phone") ?: doc.getString("email") ?: ""
-            if (contact.isBlank()) {
-                val fresh = withContext(Dispatchers.IO) {
-                    com.google.android.gms.tasks.Tasks.await(db.collection("appSettings").document("support").get(Source.SERVER))
-                }
-                contact = fresh.getString("contactUrl") ?: fresh.getString("url") ?: fresh.getString("whatsappUrl") ?: fresh.getString("phone") ?: fresh.getString("email") ?: ""
-            }
-        } catch (_: Exception) { }
-    }
-    Card(modifier = Modifier.fillMaxWidth().clickable {
-        val target = if (contact.startsWith("+") || contact.all { it.isDigit() }) "https://wa.me/" + contact.filter { it.isDigit() } else if (contact.contains("@") && !contact.startsWith("http")) "mailto:" + contact else contact
-        if (target.isNotBlank()) {
-            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(target))) }
-        } else android.widget.Toast.makeText(context, "Support contact is not configured.", android.widget.Toast.LENGTH_LONG).show()
-    }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF1FC))) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.SupportAgent, null, tint = Blue, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("SUPPORT CONTACT", color = Navy, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Contact support for help", color = Muted, fontSize = 10.sp)
-            }
-            Icon(Icons.Default.ChevronRight, null, tint = Blue)
-        }
-    }
-}
 
 @Composable
 private fun ReferralEarningSection(uid: String, isAdmin: Boolean) {
