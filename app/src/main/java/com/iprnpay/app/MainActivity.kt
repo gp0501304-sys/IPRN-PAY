@@ -686,7 +686,8 @@ private fun PanelScreen(
     var showPicker by remember { mutableStateOf(false) }
     var panelWebViewRef by remember { mutableStateOf<WebView?>(null) }
     var panelWebViewGeneration by remember(uid) { mutableIntStateOf(0) }
-    val latestDesktopMode = rememberUpdatedState(desktopMode)
+    val effectiveDesktopMode = isAdmin && desktopMode
+    val latestDesktopMode = rememberUpdatedState(effectiveDesktopMode)
     val latestSelectedTab = rememberUpdatedState(selectedTab)
 
     // Consume Android Back while this browser tab is active so it never exits
@@ -770,7 +771,7 @@ private fun PanelScreen(
         }
     }
 
-    var appliedDesktopMode by remember { mutableStateOf(desktopMode) }
+    var appliedDesktopMode by remember { mutableStateOf(effectiveDesktopMode) }
     // Track the URL requested by the app, not WebView.url: authenticated websites
     // commonly redirect after login, and those redirects must not be overwritten
     // by an unrelated Compose recomposition.
@@ -817,7 +818,7 @@ private fun PanelScreen(
                     minimumHeight = 0
                     minimumWidth = 0
                     WebViewCompat.setProfile(this, profileName)
-                    configurePanelWebView(this, desktopMode)
+                    configurePanelWebView(this, effectiveDesktopMode)
                     val profileCookies = WebViewCompat.getProfile(this).cookieManager
                     profileCookies.setAcceptCookie(true)
                     profileCookies.setAcceptThirdPartyCookies(this, true)
@@ -920,7 +921,7 @@ private fun PanelScreen(
                     browserParams.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
                     browser.layoutParams = browserParams
                 }
-                configurePanelWebView(browser, desktopMode)
+                configurePanelWebView(browser, effectiveDesktopMode)
                 if (selectedTab == 1) {
                     browser.post {
                         browser.requestLayout()
@@ -928,8 +929,8 @@ private fun PanelScreen(
                         (browser.parent as? android.view.View)?.requestLayout()
                     }
                 }
-                if (appliedDesktopMode != desktopMode) {
-                    appliedDesktopMode = desktopMode
+                if (appliedDesktopMode != effectiveDesktopMode) {
+                    appliedDesktopMode = effectiveDesktopMode
                     val activeUrl = browser.url?.takeIf { it.isNotBlank() } ?: currentUrl
                     lastRequestedUrl = activeUrl
                     browser.loadUrl(activeUrl)
@@ -1107,19 +1108,21 @@ private fun PanelScreen(
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFE8EFFB), contentColor = Blue)
             ) { Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp)); Text("REFRESH", fontSize = 9.sp) }
 
-            FilledTonalButton(
-                onClick = {
-                    val nextMode = !desktopMode
-                    onDesktopModeChange(nextMode)
-                    panelWebViewRef?.let { browser ->
-                        configurePanelWebView(browser, nextMode)
-                        // AndroidView.update reloads the active page once after the setting changes.
-                    }
-                },
-                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
-                modifier = Modifier.height(36.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (desktopMode) Gold else Color(0xFFE8EFFB), contentColor = Blue)
-            ) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(16.dp)); Text(if (desktopMode) "DESKTOP ON" else "DESKTOP", fontSize = 9.sp) }
+            if (isAdmin) {
+                FilledTonalButton(
+                    onClick = {
+                        val nextMode = !desktopMode
+                        onDesktopModeChange(nextMode)
+                        panelWebViewRef?.let { browser ->
+                            configurePanelWebView(browser, nextMode)
+                            // AndroidView.update reloads the active page once after the setting changes.
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                    modifier = Modifier.height(36.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (desktopMode) Gold else Color(0xFFE8EFFB), contentColor = Blue)
+                ) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(16.dp)); Text(if (desktopMode) "DESKTOP ON" else "DESKTOP", fontSize = 9.sp) }
+            }
 
             FilledTonalButton(
                 onClick = { showPicker = !showPicker; showAdmin = false },
