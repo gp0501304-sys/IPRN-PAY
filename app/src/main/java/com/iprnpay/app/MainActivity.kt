@@ -819,10 +819,26 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
         }
     }
 
+    fun removeAssignment(assignmentId: String) {
+        if (!isAdmin || saving) return
+        saving = true
+        notice = ""
+        db.collection("referralAssignments").document(assignmentId).delete()
+            .addOnSuccessListener {
+                rows = rows.filterNot { it.id == assignmentId }
+                notice = "Referred user removed from this referral list."
+                saving = false
+            }
+            .addOnFailureListener { error ->
+                notice = error.localizedMessage ?: "Could not remove referral assignment."
+                saving = false
+            }
+    }
+
     LaunchedEffect(uid, isAdmin) { refresh() }
     Dialog(onDismissRequest = onClose) {
-        Surface(Modifier.fillMaxWidth().heightIn(max = 680.dp), shape = RoundedCornerShape(22.dp), color = Pale) {
-            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Surface(Modifier.fillMaxWidth(0.98f).heightIn(min = 560.dp, max = 820.dp), shape = RoundedCornerShape(28.dp), color = Pale) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("REFER EARNING", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -837,19 +853,19 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                     }
                 }
                 val totals = rows.groupBy { it.currency }.mapValues { entry -> entry.value.sumOf { it.earning } }
-                Card(colors = CardDefaults.cardColors(containerColor = Navy)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF172B65), Color(0xFF7137A8), Color(0xFF087E8B))), RoundedCornerShape(22.dp)).padding(18.dp)) {
                         Text(if (isAdmin) "GLOBAL REFERRAL EARNINGS" else "YOUR TOTAL REFERRAL EARNINGS", color = Color.White, fontSize = 10.sp)
                         totals.forEach { (currency, amount) ->
-                            Text("$currency " + String.format(java.util.Locale.US, "%.2f", amount), color = Gold, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("$currency " + String.format(java.util.Locale.US, "%.2f", amount), color = Color(0xFFFFE27A), fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         if (totals.isEmpty()) Text("No balance data", color = Color.White, fontSize = 13.sp)
                     }
                 }
                 if (isAdmin) {
                     Spacer(Modifier.height(8.dp))
-                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color.White), elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)) {
+                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("ADD / UPDATE REFERRAL", color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             ExposedDropdownMenuBox(expanded = referrerMenu, onExpandedChange = { referrerMenu = !referrerMenu }) {
                                 OutlinedTextField(value = availableUsers.firstOrNull { it.uid == referrerUid }?.let { it.name + " • " + it.email } ?: "", onValueChange = {}, readOnly = true, label = { Text("Select referring user") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = referrerMenu) }, modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true)
@@ -874,13 +890,43 @@ private fun ReferralEarningDialog(uid: String, isAdmin: Boolean, onClose: () -> 
                 Text("REFERRAL DETAILS", color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (rows.isEmpty() && !loading) Text("No referral balance data found. Check assignments and API tokens.", color = Muted, fontSize = 11.sp)
-                    rows.forEach { item ->
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                Text(item.referredName, color = Navy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                if (isAdmin) Text("Referring user: " + item.referrerName, color = Muted, fontSize = 9.sp)
-                                Text("API balance: " + item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.balance), color = Blue, fontSize = 10.sp)
-                                Text("Commission: " + item.percent + "%  •  Earning: " + item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.earning), color = Navy, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    rows.forEachIndexed { index, item ->
+                        val cardPalette = listOf(
+                            listOf(Color(0xFF123B70), Color(0xFF2879B8)),
+                            listOf(Color(0xFF48236F), Color(0xFF9555B5)),
+                            listOf(Color(0xFF07594F), Color(0xFF159B83)),
+                            listOf(Color(0xFF743A27), Color(0xFFC8793C))
+                        )[index % 4]
+                        Card(shape = RoundedCornerShape(23.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent), elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)) {
+                            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(cardPalette), RoundedCornerShape(23.dp)).border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(23.dp)).padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(46.dp).background(Color(0x33FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                                        Text(item.referredName.firstOrNull()?.uppercase() ?: "U", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Spacer(Modifier.width(11.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.referredName, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, maxLines = 2)
+                                        if (isAdmin) Text("Referrer: " + item.referrerName, color = Color(0xFFDDEBFF), fontSize = 11.sp)
+                                    }
+                                    if (isAdmin) TextButton(onClick = { removeAssignment(item.id) }, enabled = !saving) {
+                                        Icon(Icons.Default.DeleteOutline, null, tint = Color.White)
+                                        Text("REMOVE", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                    }
+                                }
+                                Column(Modifier.fillMaxWidth().background(Color(0x33000000), RoundedCornerShape(16.dp)).padding(13.dp)) {
+                                    Text("CURRENT PHONYVA API BALANCE", color = Color(0xFFD9FBEF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.balance), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f).background(Color(0x26FFFFFF), RoundedCornerShape(13.dp)).padding(11.dp)) {
+                                        Text("COMMISSION", color = Color(0xFFE2E9FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Text(item.percent.toString() + "%", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Column(Modifier.weight(1f).background(Color(0x26FFFFFF), RoundedCornerShape(13.dp)).padding(11.dp)) {
+                                        Text("CURRENT EARNING", color = Color(0xFFE2E9FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Text(item.currency + " " + String.format(java.util.Locale.US, "%.2f", item.earning), color = Color(0xFFFFE27A), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
                             }
                         }
                     }
