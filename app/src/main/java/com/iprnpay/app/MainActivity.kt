@@ -680,6 +680,8 @@ private fun DashboardScreen(
                                     Icon(Icons.Default.ChevronRight, null, tint = Blue)
                                 }
                             }
+                            Spacer(Modifier.height(14.dp))
+                            UnixSmsAdminSection(uid = currentUid)
                         }
                     }
                 }
