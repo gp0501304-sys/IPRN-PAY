@@ -157,6 +157,23 @@ private suspend fun igGet(token: String, path: String): JSONObject = withContext
     } finally { connection.disconnect() }
 }
 
+
+private const val IG_UNIXSMS_BASE = "https://agent-api.unixsms.com/v1/"
+private suspend fun igUnixGet(token: String, path: String): JSONObject = withContext(Dispatchers.IO) {
+    val connection = (URL(IG_UNIXSMS_BASE + path).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"; connectTimeout = 15000; readTimeout = 20000
+        setRequestProperty("Authorization", "Bearer $token")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val code = connection.responseCode
+        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("UnixSMS API HTTP $code")
+        JSONObject(body)
+    } finally { connection.disconnect() }
+}
+
 private fun igCountryIso(country: String, rawCode: String, number: String): String {
     val raw = rawCode.trim().uppercase().removePrefix("+")
     if (raw.matches(Regex("[A-Z]{2}")) && raw in java.util.Locale.getISOCountries()) return raw
@@ -250,6 +267,8 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     var detectReport by remember { mutableStateOf("") }
 
     var token by remember(uid) { mutableStateOf("") }
+    var unixToken by remember(uid) { mutableStateOf("") }
+    var provider by remember(uid) { mutableStateOf(prefs.getString("ig_number_provider", "Phonyva") ?: "Phonyva") }
     var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
     var hidden by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     var selectedNumber by remember(uid) { mutableIntStateOf(0) }
@@ -480,7 +499,8 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     }
 
     fun loadNumbers() {
-        if (token.isBlank() || loading) return
+        val activeToken = if (provider == "UnixSMS") unixToken else token
+        if (activeToken.isBlank() || loading) { if (activeToken.isBlank()) { numbers = emptyList(); apiMessage = "Connect $provider API in MY BALANCE > API SETTINGS." }; return }
         loading = true
         scope.launch {
             try {
@@ -488,8 +508,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 var page = 1
                 var more = true
                 while (more && page <= 100) {
-                    val root = igGet(token, "numbers?limit=100&page=$page")
-                    val data = root.optJSONArray("data") ?: org.json.JSONArray()
+                    val root = if (provider == "UnixSMS")
+                        igUnixGet(activeToken, "numbers?page=$page&page_size=100")
+                    else igGet(activeToken, "numbers?limit=100&page=$page")
+                    val data = root.optJSONArray("data") ?: root.optJSONObject("data")?.optJSONArray("data") ?: org.json.JSONArray()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
                         fun field(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
@@ -500,7 +522,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                         val rawCode = field("country_code", "countryCode", "iso2", "country_iso", "country_iso2")
                         val code = igCountryIso(country, rawCode, number)
                         if (number.isNotBlank()) all.add(IgNumber(number, country, code,
-                            field("last_sms_at", "lastSmsAt", "last_sms", "lastSms").isNotBlank()))
+                            field("last_sms_at", "lastSmsAt", "last_sms", "lastSms", "message_at").isNotBlank()))
                     }
                     val meta = root.optJSONObject("pagination") ?: root.optJSONObject("meta")
                     more = meta?.let { it.optBoolean("has_more", it.optBoolean("hasMore", it.optInt("current_page", page) < it.optInt("last_page", page))) }
@@ -511,29 +533,37 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 numbers = all.distinctBy { it.number }
                 val cache = org.json.JSONArray()
                 numbers.forEach { cache.put(JSONObject().put("number", it.number).put("country", it.country).put("countryCode", it.countryCode).put("smsReceived", it.smsReceived)) }
-                prefs.edit().putString("ig_numbers", cache.toString()).apply()
+                prefs.edit().putString("ig_numbers_$provider", cache.toString()).apply()
                 if (selectedNumber >= numbers.size) selectedNumber = 0
-                apiMessage = if (numbers.isEmpty()) "No allotted numbers found." else ""
+                apiMessage = if (numbers.isEmpty()) "No $provider numbers returned by API." else "${numbers.size} $provider numbers fetched from API."
             } catch (e: Exception) {
-                apiMessage = e.localizedMessage ?: "Could not load numbers."
+                apiMessage = e.localizedMessage ?: "Could not load $provider numbers."
+                numbers = emptyList()
             } finally { loading = false }
         }
     }
 
     LaunchedEffect(uid) {
         try {
-            val cache = org.json.JSONArray(prefs.getString("ig_numbers", prefs.getString("numbers", "[]")))
+            val cache = org.json.JSONArray(prefs.getString("ig_numbers_$provider", "[]"))
             numbers = (0 until cache.length()).mapNotNull { i -> cache.optJSONObject(i)?.let {
                 IgNumber(it.optString("number"), it.optString("country"), it.optString("countryCode"), it.optBoolean("smsReceived"))
             } }
         } catch (_: Exception) { }
-        db.collection("privateClientApiConfigs").document(uid).get()
-            .addOnSuccessListener { doc ->
-                token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
-                if (token.isNotBlank()) loadNumbers()
-                else apiMessage = "Connect the Phonyva API in MY BALANCE first."
-            }
-            .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not load API connection." }
+        val configRef = db.collection("privateClientApiConfigs").document(uid)
+        fun applyConfig(doc: com.google.firebase.firestore.DocumentSnapshot) {
+            token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
+            unixToken = if (doc.getBoolean("unixsmsEnabled") == true) doc.getString("unixsmsToken").orEmpty() else ""
+            loadNumbers()
+        }
+        configRef.get(com.google.firebase.firestore.Source.CACHE).addOnSuccessListener { cached ->
+            if (cached.exists()) applyConfig(cached)
+            else configRef.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not load API connection." }
+        }.addOnFailureListener {
+            configRef.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                .addOnFailureListener { apiMessage = it.localizedMessage ?: "Could not load API connection." }
+        }
         val numbersRef = db.collection("users").document(uid).collection("myNumbersData")
         hiddenListener = numbersRef.addSnapshotListener { snap, _ ->
             if (snap != null) hidden = snap.documents.filter { it.getBoolean("hidden") == true }.map { it.id }.toSet()
@@ -571,12 +601,14 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             }
     }
     val current = visibleNumbers.getOrNull(selectedNumber)
-    LaunchedEffect(current?.number, token) {
+    LaunchedEffect(current?.number, token, unixToken, provider) {
         otp = ""
-        if (current != null && token.isNotBlank()) {
+        val activeToken = if (provider == "UnixSMS") unixToken else token
+        if (current != null && activeToken.isNotBlank()) {
             while (true) {
                 try {
-                    val root = igGet(token, "sms?limit=100")
+                    val root = if (provider == "UnixSMS") igUnixGet(activeToken, "cdr?page=1&page_size=100")
+                        else igGet(activeToken, "sms?limit=100")
                     val data = root.optJSONArray("data")
                         ?: root.optJSONObject("data")?.optJSONArray("data")
                         ?: org.json.JSONArray()
@@ -878,6 +910,23 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 1.dp)) {
                     Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(13.dp))
                     Text("COPY OTP", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("NUMBERS: ", color = Color(0xFF9CB4D4), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                listOf("Phonyva", "UnixSMS").forEach { source ->
+                    FilterChip(selected = provider == source, onClick = {
+                        provider = source
+                        prefs.edit().putString("ig_number_provider", source).apply()
+                        selectedNumber = 0; otp = ""; numbers = emptyList()
+                        try {
+                            val cache = org.json.JSONArray(prefs.getString("ig_numbers_$source", "[]"))
+                            numbers = (0 until cache.length()).mapNotNull { i -> cache.optJSONObject(i)?.let {
+                                IgNumber(it.optString("number"), it.optString("country"), it.optString("countryCode"), it.optBoolean("smsReceived"))
+                            } }
+                        } catch (_: Exception) { }
+                        loadNumbers()
+                    }, label = { Text(source, fontSize = 9.sp) })
                 }
             }
             if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
