@@ -88,6 +88,47 @@ private suspend fun fetchNumbersPage(token: String, page: Int): Pair<List<IprnNu
         } finally { connection.disconnect() }
     }
 
+
+private const val UNIX_NUMBERS_API = "https://agent-api.unixsms.com/v1/"
+private suspend fun fetchUnixNumbersPage(token: String, page: Int): Pair<List<IprnNumber>, Boolean> =
+    withContext(Dispatchers.IO) {
+        val connection = (URL(UNIX_NUMBERS_API + "numbers?page=$page&page_size=100").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 25000
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("UnixSMS API HTTP $code")
+            val root = JSONObject(body)
+            if (!root.optBoolean("success", true)) error(root.optJSONObject("error")?.optString("message") ?: "UnixSMS rejected the request")
+            val data = root.optJSONArray("data") ?: root.optJSONObject("data")?.optJSONArray("data") ?: org.json.JSONArray()
+            val result = buildList {
+                for (i in 0 until data.length()) {
+                    val o = data.optJSONObject(i) ?: continue
+                    fun field(vararg keys: String): String = keys.firstNotNullOfOrNull { k ->
+                        o.optString(k).takeIf { it.isNotBlank() && it != "null" }
+                    }.orEmpty()
+                    val number = field("number", "phone_number", "msisdn")
+                    if (number.isBlank()) continue
+                    val status = field("status").ifBlank { "—" }
+                    add(IprnNumber(number, field("country", "country_name").ifBlank { "Unknown country" },
+                        field("range_name", "range").ifBlank { "—" },
+                        field("assigned_at", "allocated_at", "created_at").ifBlank { "—" },
+                        field("last_sms_at", "message_at").ifBlank { "No SMS received yet" },
+                        field("last_sms_at", "message_at").isNotBlank()))
+                }
+            }
+            val meta = root.optJSONObject("pagination") ?: root.optJSONObject("meta")
+            val hasMore = meta?.let { it.optBoolean("has_more", it.optBoolean("hasMore",
+                it.optInt("current_page", page) < it.optInt("last_page", page))) } ?: (data.length() >= 100)
+            result to (hasMore && result.isNotEmpty())
+        } finally { connection.disconnect() }
+    }
+
 @Composable
 internal fun MyNumbersSection(uid: String) {
     val context = LocalContext.current
@@ -98,6 +139,8 @@ internal fun MyNumbersSection(uid: String) {
     val savedFiltersRef = remember(uid) { db.collection("users").document(uid).collection("myNumbersFilters") }
 
     var token by remember(uid) { mutableStateOf("") }
+    var unixToken by remember(uid) { mutableStateOf("") }
+    var provider by remember(uid) { mutableStateOf(prefs.getString("numberProvider", "Phonyva") ?: "Phonyva") }
     var tokenReady by remember(uid) { mutableStateOf(false) }
     var numbers by remember(uid) { mutableStateOf<List<IprnNumber>>(emptyList()) }
     var settings by remember(uid) { mutableStateOf<Map<String, Map<String, Any>>>(emptyMap()) }
@@ -124,60 +167,64 @@ internal fun MyNumbersSection(uid: String) {
         val arr = org.json.JSONArray()
         list.forEach { n -> arr.put(JSONObject().put("number", n.number).put("country", n.country)
             .put("range", n.range).put("allocated", n.allocated).put("lastSms", n.lastSms).put("smsReceived", n.smsReceived)) }
-        prefs.edit().putString("numbers", arr.toString()).apply()
+        prefs.edit().putString("numbers_$provider", arr.toString()).apply()
     }
     fun readCache(): List<IprnNumber> = try {
-        val arr = org.json.JSONArray(prefs.getString("numbers", "[]"))
+        val arr = org.json.JSONArray(prefs.getString("numbers_$provider", "[]"))
         (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { o ->
             IprnNumber(o.optString("number"), o.optString("country"), o.optString("range"),
                 o.optString("allocated"), o.optString("lastSms"), o.optBoolean("smsReceived"))
         } }
     } catch (_: Exception) { emptyList() }
 
-    fun numberDoc(number: String) = userNumbers.document(Base64.encodeToString(
+    fun numberDoc(number: String) = userNumbers.document((if (provider == "UnixSMS") "unix_" else "") + Base64.encodeToString(
         number.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
 
     fun refreshNumbers() {
-        if (token.isBlank()) { message = "Your Phonyva API token is not connected. Add it from MY BALANCE > ADD API."; return }
+        val activeToken = if (provider == "UnixSMS") unixToken else token
+        if (activeToken.isBlank()) { message = "Connect the $provider API in MY BALANCE > API SETTINGS."; numbers = emptyList(); return }
         if (loading) return
         loading = true
-        message = "Loading allotted numbers…"
+        message = "Fetching $provider numbers from API…"
         scope.launch {
             try {
                 val all = linkedMapOf<String, IprnNumber>()
                 var apiPage = 1
                 var more = true
                 while (more && apiPage <= 500) {
-                    val (batch, hasMore) = fetchNumbersPage(token, apiPage)
+                    val (batch, hasMore) = if (provider == "UnixSMS")
+                        fetchUnixNumbersPage(activeToken, apiPage) else fetchNumbersPage(activeToken, apiPage)
                     batch.forEach { all[it.number] = it }
                     more = hasMore
                     apiPage++
-                    numbers = all.values.toList()
-                    cacheNumbers(numbers)
                 }
-                message = "${all.size} numbers loaded."
+                numbers = all.values.toList()
+                cacheNumbers(numbers)
+                message = "${all.size} $provider numbers fetched from API."
             } catch (e: Exception) {
-                message = e.localizedMessage ?: "Could not load numbers."
-                if (numbers.isEmpty()) numbers = readCache()
+                message = e.localizedMessage ?: "Could not load $provider numbers."
+                numbers = readCache()
             } finally { loading = false }
         }
     }
 
     LaunchedEffect(uid) {
         numbers = readCache()
-        db.collection("privateClientApiConfigs").document(uid).get(Source.CACHE)
-            .addOnSuccessListener { doc ->
-                token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
-                tokenReady = true
-                if (token.isNotBlank() && numbers.isEmpty()) refreshNumbers()
-            }.addOnFailureListener {
-                db.collection("privateClientApiConfigs").document(uid).get()
-                    .addOnSuccessListener { doc ->
-                        token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
-                        tokenReady = true
-                        if (token.isNotBlank() && numbers.isEmpty()) refreshNumbers()
-                    }.addOnFailureListener { tokenReady = true; message = it.localizedMessage ?: "Could not load API settings." }
-            }
+        val configRef = db.collection("privateClientApiConfigs").document(uid)
+        fun applyConfig(doc: com.google.firebase.firestore.DocumentSnapshot) {
+            token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
+            unixToken = if (doc.getBoolean("unixsmsEnabled") == true) doc.getString("unixsmsToken").orEmpty() else ""
+            tokenReady = true
+            if ((if (provider == "UnixSMS") unixToken else token).isNotBlank() && numbers.isEmpty()) refreshNumbers()
+        }
+        configRef.get(Source.CACHE).addOnSuccessListener { cached ->
+            if (cached.exists()) applyConfig(cached)
+            else configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                .addOnFailureListener { tokenReady = true; message = it.localizedMessage ?: "Could not load API settings." }
+        }.addOnFailureListener {
+            configRef.get(Source.SERVER).addOnSuccessListener { applyConfig(it) }
+                .addOnFailureListener { tokenReady = true; message = it.localizedMessage ?: "Could not load API settings." }
+        }
         settingsListener?.remove()
         settingsListener = userNumbers.addSnapshotListener { snap, error ->
             if (error != null) { message = error.localizedMessage ?: "Settings sync unavailable."; return@addSnapshotListener }
@@ -196,8 +243,8 @@ internal fun MyNumbersSection(uid: String) {
     }
     DisposableEffect(uid) { onDispose { settingsListener?.remove(); filtersListener?.remove(); settingsListener = null; filtersListener = null } }
 
-    LaunchedEffect(autoRefresh, tokenReady, token) {
-        if (autoRefresh && tokenReady && token.isNotBlank()) {
+    LaunchedEffect(autoRefresh, tokenReady, token, unixToken, provider) {
+        if (autoRefresh && tokenReady && (if (provider == "UnixSMS") unixToken else token).isNotBlank()) {
             while (true) { delay(5 * 60 * 1000L); refreshNumbers() }
         }
     }
@@ -241,6 +288,17 @@ internal fun MyNumbersSection(uid: String) {
         verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("NUMBER PROVIDER", color = numbersMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Phonyva", "UnixSMS").forEach { source ->
+                        FilterChip(selected = provider == source, onClick = {
+                            provider = source; prefs.edit().putString("numberProvider", source).apply()
+                            numbers = readCache(); message = "Ready to fetch $source numbers."
+                            if (tokenReady) refreshNumbers()
+                        }, label = { Text(source, fontSize = 10.sp) })
+                    }
+                }
+            }
             }
             Text("${combinedNumbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
@@ -289,7 +347,7 @@ internal fun MyNumbersSection(uid: String) {
                     modifier = Modifier.size(30.dp))
                 Text("Auto refresh (5 min)", fontSize = 10.sp, color = numbersNavy)
             }
-            TextButton(onClick = { refreshNumbers() }, enabled = !loading && token.isNotBlank(),
+            TextButton(onClick = { refreshNumbers() }, enabled = !loading && tokenReady && (if (provider == "UnixSMS") unixToken else token).isNotBlank(),
                 contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp))
                 Text("REFRESH", fontSize = 9.sp)
