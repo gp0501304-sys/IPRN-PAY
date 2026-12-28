@@ -582,7 +582,7 @@ private fun DashboardScreen(
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 3) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
-                    MyNumbersSection(uid = currentUid)
+                    MyNumbersSection(uid = currentUid, isActive = selectedTab == 3)
                 }
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
