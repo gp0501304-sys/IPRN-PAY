@@ -165,7 +165,7 @@ internal fun UnixSmsAdminSection(uid: String) {
                     else -> "billing/invoices?page=1&page_size=25"
                 }) }, enabled = !busy) { Text("REFRESH") }
             }
-        } else {
+        } else if (selected == "BALANCE" || selected == "ACCOUNTS") {
             Button(onClick = { load(if (selected == "BALANCE") "billing/summary" else "billing/accounts") }, enabled = !busy) { Text("LOAD $selected") }
         }
 
