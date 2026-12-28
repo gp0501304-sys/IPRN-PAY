@@ -2125,9 +2125,10 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         scope.launch {
             try {
                 if (selectedTab == 0) {
+                    val parsed = mutableListOf<Pair<String, String>>()
+                    if (token.isNotBlank()) {
                     val json = phonyvaApiGet(token, "balance")
                     val data = json.optJSONArray("data") ?: org.json.JSONArray()
-                    val parsed = mutableListOf<Pair<String, String>>()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
                         val currency = item.optString("currency", "UNKNOWN").uppercase()
@@ -2138,6 +2139,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                         parsed.add(currency to (symbol + String.format(java.util.Locale.US, "%.2f", available + processing) +
                             "  •  Available " + String.format(java.util.Locale.US, "%.2f", available) +
                             "  •  Processing " + String.format(java.util.Locale.US, "%.2f", processing)))
+                    }
                     }
                     if (unixSmsToken.isNotBlank()) {
                         val unix = unixSmsApiRequest(unixSmsToken, "billing/summary")
@@ -2159,10 +2161,11 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                     balanceRows = parsed
                     message = if (parsed.isEmpty()) "Connected, but no provider balance was returned." else "Balances updated from connected providers."
                 } else {
+                    val parsed = mutableListOf<Pair<String, String>>()
+                    if (token.isNotBlank()) {
                     val endpoint = if (selectedTab == 3) "numbers?limit=50" else "sms?limit=50"
                     val json = phonyvaApiGet(token, endpoint)
                     val data = json.optJSONArray("data") ?: org.json.JSONArray()
-                    val parsed = mutableListOf<Pair<String, String>>()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
                         fun field(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
@@ -2180,6 +2183,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                             field("sender", "from").takeIf { it.isNotBlank() && it != title }?.let { "From: $it" }.orEmpty()
                         ).filter { it.isNotBlank() }.joinToString(" • ")
                         parsed.add(title to detail)
+                    }
                     }
                     if (selectedTab == 4 && unixSmsToken.isNotBlank()) {
                         val unix = unixSmsApiRequest(unixSmsToken, "cdr?page=1&page_size=50")
@@ -2216,7 +2220,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         if (selectedTab == 0) {
             Text("MY BALANCE", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
             if (!loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (token.isBlank()) Text("Connect your Phonyva API to view your live balance.", color = Muted, fontSize = 12.sp)
+            else if (token.isBlank() && unixSmsToken.isBlank()) Text("Connect Phonyva or UnixSMS to view your live balance.", color = Muted, fontSize = 12.sp)
             else if (balanceRows.isEmpty()) Text(if (busy) "Fetching live balance…" else "Balance will appear here after refresh.", color = Muted, fontSize = 12.sp)
             else balanceRows.forEach { row ->
                 Column(
