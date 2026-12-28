@@ -582,7 +582,7 @@ private fun DashboardScreen(
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 3) 0.dp else 10000.dp)) {
                 Column(Modifier.fillMaxSize().background(Pale).padding(16.dp)) {
-                    MyNumbersSection(uid = currentUid, isActive = selectedTab == 3)
+                    MyNumbersSection(uid = currentUid)
                 }
             }
             Box(Modifier.fillMaxSize().offset(x = if (selectedTab == 0 || selectedTab == 4) 0.dp else 10000.dp)) {
@@ -680,8 +680,6 @@ private fun DashboardScreen(
                                     Icon(Icons.Default.ChevronRight, null, tint = Blue)
                                 }
                             }
-                            Spacer(Modifier.height(14.dp))
-                            UnixSmsAdminSection(uid = currentUid)
                         }
                     }
                 }
@@ -1961,36 +1959,6 @@ private fun NoticeCard(text: String) {
 
 
 private const val PHONYVA_API_BASE = "https://panel.phonyva.com/api/v1/"
-private const val UNIXSMS_API_BASE = "https://agent-api.unixsms.com/v1/"
-
-private suspend fun unixSmsApiRequest(token: String, path: String, method: String = "GET", body: org.json.JSONObject? = null): org.json.JSONObject =
-    withContext(Dispatchers.IO) {
-        val connection = (java.net.URL(UNIXSMS_API_BASE + path).openConnection() as java.net.HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 20000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Idempotency-Key", java.util.UUID.randomUUID().toString())
-            }
-        }
-        try {
-            if (body != null) connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val response = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = org.json.JSONObject(response)
-            if (code !in 200..299 || !json.optBoolean("success", false)) {
-                val error = json.optJSONObject("error")
-                throw IllegalStateException(error?.optString("message")?.takeIf { !it.isNullOrBlank() }
-                    ?: "UnixSMS API HTTP $code")
-            }
-            json
-        } finally { connection.disconnect() }
-    }
 
 private suspend fun phonyvaApiGet(token: String, path: String): org.json.JSONObject =
     withContext(Dispatchers.IO) {
@@ -2014,11 +1982,9 @@ private suspend fun phonyvaApiGet(token: String, path: String): org.json.JSONObj
 private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
     val scope = rememberCoroutineScope()
     var token by remember(uid) { mutableStateOf("") }
-    var unixSmsToken by remember(uid) { mutableStateOf("") }
     var loaded by remember(uid) { mutableStateOf(false) }
     var showAddApi by remember { mutableStateOf(false) }
     var tokenInput by remember { mutableStateOf("") }
-    var unixSmsTokenInput by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var balanceRows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -2029,8 +1995,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
 
     LaunchedEffect(uid) {
         fun applyConfig(doc: DocumentSnapshot) {
-            token = if (doc.getBoolean("enabled") == true && doc.getString("provider") == "phonyva") doc.getString("token").orEmpty() else ""
-            unixSmsToken = if (doc.getBoolean("unixsmsEnabled") == true) doc.getString("unixsmsToken").orEmpty() else ""
+            token = if (doc.getBoolean("enabled") == true) doc.getString("token").orEmpty() else ""
             loaded = true
         }
         db.collection("privateClientApiConfigs").document(uid).get(Source.CACHE)
@@ -2087,48 +2052,16 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         }
     }
 
-    fun connectUnixSms(value: String) {
-        if (value.isBlank()) { message = "Enter your UnixSMS Agent API key."; return }
-        busy = true
-        message = "Testing UnixSMS access to ranges, inventory and billing…"
-        scope.launch {
-            try {
-                unixSmsApiRequest(value, "ranges?page=1&page_size=1")
-                unixSmsApiRequest(value, "numbers?page=1&page_size=1")
-                unixSmsApiRequest(value, "billing/summary")
-                db.collection("privateClientApiConfigs").document(uid).set(
-                    mapOf("unixsmsToken" to value, "unixsmsEnabled" to true,
-                        "unixsmsBaseUrl" to UNIXSMS_API_BASE, "unixsmsUpdatedAt" to FieldValue.serverTimestamp()),
-                    SetOptions.merge()
-                ).addOnSuccessListener {
-                    unixSmsToken = value
-                    unixSmsTokenInput = ""
-                    showAddApi = false
-                    busy = false
-                    fetchedTab = -1
-                    message = "UnixSMS API verified and saved. Phonyva settings were left unchanged."
-                }.addOnFailureListener { error ->
-                    busy = false
-                    message = error.localizedMessage ?: "Could not save UnixSMS API settings."
-                }
-            } catch (error: Exception) {
-                busy = false
-                message = error.localizedMessage ?: "UnixSMS connection failed. Check the API key and permissions."
-            }
-        }
-    }
-
     fun refreshCurrent() {
-        if (token.isBlank() && unixSmsToken.isBlank()) { message = "Connect Phonyva or UnixSMS from the ME tab first."; return }
+        if (token.isBlank()) { message = "Add your Phonyva API token from the ME tab first."; return }
         busy = true
         message = when (selectedTab) { 0 -> "Fetching live balance…"; 3 -> "Fetching your numbers…"; else -> "Fetching your messages…" }
         scope.launch {
             try {
                 if (selectedTab == 0) {
-                    val parsed = mutableListOf<Pair<String, String>>()
-                    if (token.isNotBlank()) {
                     val json = phonyvaApiGet(token, "balance")
                     val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                    val parsed = mutableListOf<Pair<String, String>>()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
                         val currency = item.optString("currency", "UNKNOWN").uppercase()
@@ -2140,32 +2073,13 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                             "  •  Available " + String.format(java.util.Locale.US, "%.2f", available) +
                             "  •  Processing " + String.format(java.util.Locale.US, "%.2f", processing)))
                     }
-                    }
-                    if (unixSmsToken.isNotBlank()) {
-                        val unix = unixSmsApiRequest(unixSmsToken, "billing/summary")
-                        val data = unix.optJSONObject("data")
-                        val balances = data?.optJSONArray("balances") ?: org.json.JSONArray()
-                        for (i in 0 until balances.length()) {
-                            val item = balances.optJSONObject(i) ?: continue
-                            val currency = item.optString("currency", "USD").uppercase()
-                            val amount = item.optDouble("amount", 0.0)
-                            parsed.add("UNIXSMS $currency" to (String.format(java.util.Locale.US, "%.2f", amount) + "  •  Agent balance"))
-                        }
-                        val month = data?.optJSONArray("current_month") ?: org.json.JSONArray()
-                        for (i in 0 until month.length()) {
-                            val item = month.optJSONObject(i) ?: continue
-                            val currency = item.optString("currency", "USD").uppercase()
-                            parsed.add("UNIXSMS $currency MONTH" to (String.format(java.util.Locale.US, "%.2f", item.optDouble("amount", 0.0)) + "  •  Current month"))
-                        }
-                    }
                     balanceRows = parsed
-                    message = if (parsed.isEmpty()) "Connected, but no provider balance was returned." else "Balances updated from connected providers."
+                    message = if (parsed.isEmpty()) "Connected, but no USD or INR balance was returned." else "Balance updated from Phonyva."
                 } else {
-                    val parsed = mutableListOf<Pair<String, String>>()
-                    if (token.isNotBlank()) {
                     val endpoint = if (selectedTab == 3) "numbers?limit=50" else "sms?limit=50"
                     val json = phonyvaApiGet(token, endpoint)
                     val data = json.optJSONArray("data") ?: org.json.JSONArray()
+                    val parsed = mutableListOf<Pair<String, String>>()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
                         fun field(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
@@ -2184,24 +2098,8 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                         ).filter { it.isNotBlank() }.joinToString(" • ")
                         parsed.add(title to detail)
                     }
-                    }
-                    if (selectedTab == 4 && unixSmsToken.isNotBlank()) {
-                        val unix = unixSmsApiRequest(unixSmsToken, "cdr?page=1&page_size=50")
-                        val items = unix.optJSONObject("data")?.optJSONArray("items") ?: org.json.JSONArray()
-                        val seen = parsed.map { it.first + "|" + it.second }.toMutableSet()
-                        for (i in 0 until items.length()) {
-                            val item = items.optJSONObject(i) ?: continue
-                            val number = item.optString("number")
-                            val service = item.optString("cli")
-                            val body = item.optString("message_text")
-                            val time = item.optString("message_at")
-                            val title = "UNIXSMS • " + number.ifBlank { "MESSAGE ${i + 1}" }
-                            val detail = listOf(service, body, time).filter { it.isNotBlank() }.joinToString(" • ")
-                            if (seen.add(title + "|" + detail)) parsed.add(title to detail)
-                        }
-                    }
                     records = parsed
-                    message = if (parsed.isEmpty()) "No records returned by connected providers." else "${parsed.size} records loaded from connected providers."
+                    message = if (parsed.isEmpty()) "No records returned by Phonyva." else "${parsed.size} records loaded from Phonyva."
                 }
                 fetchedTab = selectedTab
             } catch (error: Exception) {
@@ -2220,7 +2118,7 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         if (selectedTab == 0) {
             Text("MY BALANCE", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
             if (!loaded) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (token.isBlank() && unixSmsToken.isBlank()) Text("Connect Phonyva or UnixSMS to view your live balance.", color = Muted, fontSize = 12.sp)
+            else if (token.isBlank()) Text("Connect your Phonyva API to view your live balance.", color = Muted, fontSize = 12.sp)
             else if (balanceRows.isEmpty()) Text(if (busy) "Fetching live balance…" else "Balance will appear here after refresh.", color = Muted, fontSize = 12.sp)
             else balanceRows.forEach { row ->
                 Column(
@@ -2245,17 +2143,11 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    TextButton(onClick = { showAddApi = true }) {
+                TextButton(onClick = { showAddApi = true }) {
                     Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                    Text(if (token.isBlank()) "ADD PHONYVA" else "CHANGE PHONYVA", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    TextButton(onClick = { showAddApi = true; unixSmsTokenInput = unixSmsToken }) {
-                        Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                        Text(if (unixSmsToken.isBlank()) "ADD UNIXSMS" else "CHANGE UNIXSMS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Text(if (token.isBlank()) "ADD API" else "CHANGE API", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                TextButton(onClick = { refreshCurrent() }, enabled = (token.isNotBlank() || unixSmsToken.isNotBlank()) && !busy) {
+                TextButton(onClick = { refreshCurrent() }, enabled = token.isNotBlank() && !busy) {
                     Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp)); Text("REFRESH", fontSize = 10.sp)
                 }
             }
@@ -2313,18 +2205,12 @@ private fun PhonyvaApiSection(uid: String, selectedTab: Int) {
         onDismissRequest = { if (!busy) showAddApi = false },
         title = { Text("CONNECT PHONYVA API") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Provider keys are saved independently. Connecting UnixSMS does not replace Phonyva.", color = Muted, fontSize = 12.sp)
+            Text("One token is tested against Balance, Numbers and Messages.", color = Muted, fontSize = 12.sp)
             OutlinedTextField(value = tokenInput, onValueChange = { tokenInput = it }, label = { Text("Phonyva API token") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = unixSmsTokenInput, onValueChange = { unixSmsTokenInput = it },
-                label = { Text("UnixSMS Agent API key") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         } },
-        confirmButton = { Column(horizontalAlignment = Alignment.End) {
-            TextButton(onClick = { connectApi(tokenInput.trim()) }, enabled = !busy && tokenInput.isNotBlank()) { Text("SAVE PHONYVA") }
-            TextButton(onClick = { connectUnixSms(unixSmsTokenInput.trim()) }, enabled = !busy && unixSmsTokenInput.isNotBlank()) { Text(if (busy) "TESTING…" else "TEST & SAVE UNIXSMS") }
-        } },
+        confirmButton = { TextButton(onClick = { connectApi(tokenInput.trim()) }, enabled = !busy) { Text(if (busy) "TESTING…" else "TEST & SAVE") } },
         dismissButton = { TextButton(onClick = { showAddApi = false }, enabled = !busy) { Text("CANCEL") } }
     )
 }
