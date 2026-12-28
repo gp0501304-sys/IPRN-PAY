@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -57,9 +59,11 @@ private suspend fun unixAdminRequest(token: String, path: String, method: String
 @Composable
 internal fun UnixSmsAdminSection(uid: String) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs = remember(uid) { context.getSharedPreferences("iprn_unixsms_admin_$uid", Context.MODE_PRIVATE) }
     val db = remember { FirebaseFirestore.getInstance() }
-    var token by remember(uid) { mutableStateOf("") }
-    var loaded by remember(uid) { mutableStateOf(false) }
+    var token by remember(uid) { mutableStateOf(prefs.getString("token", "").orEmpty()) }
+    var loaded by remember(uid) { mutableStateOf(token.isNotBlank()) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("Choose a UnixSMS management section.") }
     var selected by remember { mutableStateOf("RANGES") }
@@ -75,17 +79,25 @@ internal fun UnixSmsAdminSection(uid: String) {
     var notes by remember { mutableStateOf("") }
 
     LaunchedEffect(uid) {
-        db.collection("privateClientApiConfigs").document(uid).get(Source.CACHE)
-            .addOnSuccessListener { doc ->
-                token = if (doc.getBoolean("unixsmsEnabled") == true) doc.getString("unixsmsToken").orEmpty() else ""
-                loaded = true
-                if (token.isBlank()) db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER)
-                    .addOnSuccessListener { fresh ->
+        if (token.isNotBlank()) { loaded = true; return@LaunchedEffect }
+        val configRef = db.collection("privateClientApiConfigs").document(uid)
+        configRef.get(Source.CACHE)
+            .addOnSuccessListener { cached ->
+                if (cached.exists()) {
+                    token = if (cached.getBoolean("unixsmsEnabled") == true) cached.getString("unixsmsToken").orEmpty() else ""
+                    if (token.isNotBlank()) prefs.edit().putString("token", token).apply()
+                    loaded = true
+                } else {
+                    configRef.get(Source.SERVER).addOnSuccessListener { fresh ->
                         token = if (fresh.getBoolean("unixsmsEnabled") == true) fresh.getString("unixsmsToken").orEmpty() else ""
-                    }
+                        if (token.isNotBlank()) prefs.edit().putString("token", token).apply()
+                        loaded = true
+                    }.addOnFailureListener { loaded = true; notice = it.localizedMessage ?: "Could not load UnixSMS configuration." }
+                }
             }.addOnFailureListener {
-                db.collection("privateClientApiConfigs").document(uid).get(Source.SERVER).addOnSuccessListener { doc ->
-                    token = if (doc.getBoolean("unixsmsEnabled") == true) doc.getString("unixsmsToken").orEmpty() else ""
+                configRef.get(Source.SERVER).addOnSuccessListener { fresh ->
+                    token = if (fresh.getBoolean("unixsmsEnabled") == true) fresh.getString("unixsmsToken").orEmpty() else ""
+                    if (token.isNotBlank()) prefs.edit().putString("token", token).apply()
                     loaded = true
                 }.addOnFailureListener { loaded = true; notice = it.localizedMessage ?: "Could not load UnixSMS configuration." }
             }
@@ -101,7 +113,6 @@ internal fun UnixSmsAdminSection(uid: String) {
                 val json = unixAdminRequest(token, path)
                 result = json.toString(2)
                 notice = "UnixSMS $selected loaded successfully."
-                if (selected in listOf("RANGES", "NUMBERS", "CLIENTS", "CDR", "LEDGER", "PAYOUTS", "INVOICES")) page++
             } catch (e: Exception) { notice = e.localizedMessage ?: "UnixSMS request failed." }
             finally { busy = false }
         }
@@ -121,12 +132,13 @@ internal fun UnixSmsAdminSection(uid: String) {
         }
     }
 
-    val sections = listOf("RANGES", "NUMBERS", "CLIENTS", "CDR", "BALANCE", "ACCOUNTS", "LEDGER", "PAYOUTS", "INVOICES")
+    val sections = listOf("RANGES", "NUMBERS", "CLIENTS", "ALLOCATE", "BULK ALLOCATE", "REVOKE", "CDR", "BALANCE", "ACCOUNTS", "LEDGER", "PAYOUTS", "INVOICES")
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp))
         .border(1.dp, Color(0xFFE1E8F3), RoundedCornerShape(20.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("UNIXSMS AGENT MANAGEMENT", color = Color(0xFF071A3D), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
         Text(if (!loaded) "Loading saved provider key…" else if (token.isBlank()) "NOT CONNECTED — add key from ME > MY BALANCE" else "CONNECTED • UnixSMS Agent API", color = if (token.isBlank()) Color(0xFFB05B00) else Color(0xFF14804A), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("AGENT OPERATIONS & REPORTS", color = Color(0xFF526783), fontSize = 10.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             sections.forEach { section ->
                 FilterChip(selected == section, onClick = { selected = section; result = ""; page = 1 }, label = { Text(section, fontSize = 10.sp) })
