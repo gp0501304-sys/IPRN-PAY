@@ -158,6 +158,16 @@ internal fun UnixSmsAdminSection(uid: String) {
                     "LEDGER" -> "billing/ledger?page=$page&page_size=25"; "PAYOUTS" -> "billing/payouts?page=$page&page_size=25"
                     else -> "billing/invoices?page=$page&page_size=25"
                 }) }, enabled = !busy) { Text("LOAD PAGE $page") }
+                OutlinedButton(onClick = {
+                    val nextPage = page + 1
+                    page = nextPage
+                    load(when(selected) {
+                        "RANGES" -> "ranges?page=$nextPage&page_size=25"; "NUMBERS" -> "numbers?page=$nextPage&page_size=25"
+                        "CLIENTS" -> "clients?page=$nextPage&page_size=25"; "CDR" -> "cdr?page=$nextPage&page_size=25"
+                        "LEDGER" -> "billing/ledger?page=$nextPage&page_size=25"; "PAYOUTS" -> "billing/payouts?page=$nextPage&page_size=25"
+                        else -> "billing/invoices?page=$nextPage&page_size=25"
+                    })
+                }, enabled = !busy) { Text("NEXT") }
                 OutlinedButton(onClick = { page = 1; load(when(selected) {
                     "RANGES" -> "ranges?page=1&page_size=25"; "NUMBERS" -> "numbers?page=1&page_size=25"
                     "CLIENTS" -> "clients?page=1&page_size=25"; "CDR" -> "cdr?page=1&page_size=25"
