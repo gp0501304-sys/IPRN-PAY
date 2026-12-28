@@ -280,8 +280,9 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     var filterMenu by remember { mutableStateOf(false) }
     var hiddenListener by remember { mutableStateOf<ListenerRegistration?>(null) }
 
-    fun docId(number: String) = Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
-        Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+    fun docId(number: String) = (if (provider == "UnixSMS") "unix_" else "") +
+        Base64.encodeToString(number.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 
     fun copy(value: String, label: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
