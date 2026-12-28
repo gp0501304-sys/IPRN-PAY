@@ -130,7 +130,7 @@ private suspend fun fetchUnixNumbersPage(token: String, page: Int): Pair<List<Ip
     }
 
 @Composable
-internal fun MyNumbersSection(uid: String) {
+internal fun MyNumbersSection(uid: String, isActive: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember { FirebaseFirestore.getInstance() }
@@ -242,6 +242,17 @@ internal fun MyNumbersSection(uid: String) {
         }
     }
     DisposableEffect(uid) { onDispose { settingsListener?.remove(); filtersListener?.remove(); settingsListener = null; filtersListener = null } }
+    LaunchedEffect(isActive) {
+        if (isActive) {
+            val savedProvider = prefs.getString("numberProvider", "Phonyva") ?: "Phonyva"
+            if (savedProvider != provider) {
+                provider = savedProvider
+                numbers = readCache()
+                if (tokenReady) refreshNumbers()
+            }
+        }
+    }
+
 
     LaunchedEffect(autoRefresh, tokenReady, token, unixToken, provider) {
         if (autoRefresh && tokenReady && (if (provider == "UnixSMS") unixToken else token).isNotBlank()) {
