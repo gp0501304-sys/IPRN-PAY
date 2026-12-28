@@ -45,5 +45,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Rebuild after bundled Chromium integration.
-# Trigger signed APK build for the IG CREATE privacy and compatibility update.
+# Build includes Phonyva and UnixSMS number-provider integration, agent allocation tools, and IG CREATE CDR support.
