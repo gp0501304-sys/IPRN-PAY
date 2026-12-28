@@ -254,8 +254,10 @@ internal fun MyNumbersSection(uid: String) {
 
     // Include hidden Firebase records even if the current Phonyva API page/cache omits them.
     // Older records may not contain a number field, so recover it from the shared Base64 document ID.
-    val hiddenRecords = settings.mapNotNull { (id, state) ->
-        if (state["hidden"] != true) return@mapNotNull null
+    val hiddenRecords = settings.mapNotNull { (storedId, state) ->
+        val isUnixRecord = storedId.startsWith("unix_")
+        if ((provider == "UnixSMS") != isUnixRecord || state["hidden"] != true) return@mapNotNull null
+        val id = storedId.removePrefix("unix_")
         val number = (state["number"] as? String)?.takeIf { it.isNotBlank() }
             ?: runCatching { String(Base64.decode(id, Base64.URL_SAFE), Charsets.UTF_8) }.getOrNull().orEmpty()
         if (number.isBlank()) return@mapNotNull null
@@ -298,7 +300,6 @@ internal fun MyNumbersSection(uid: String) {
                         }, label = { Text(source, fontSize = 10.sp) })
                     }
                 }
-            }
             }
             Text("${combinedNumbers.size} loaded", color = numbersBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
