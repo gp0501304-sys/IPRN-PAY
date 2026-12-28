@@ -268,7 +268,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
 
     var token by remember(uid) { mutableStateOf("") }
     var unixToken by remember(uid) { mutableStateOf("") }
-    var provider by remember(uid) { mutableStateOf(prefs.getString("ig_number_provider", "Phonyva") ?: "Phonyva") }
+    var provider by remember(uid) { mutableStateOf(prefs.getString("numberProvider", "Phonyva") ?: "Phonyva") }
     var numbers by remember(uid) { mutableStateOf<List<IgNumber>>(emptyList()) }
     var hidden by remember(uid) { mutableStateOf<Set<String>>(emptySet()) }
     var selectedNumber by remember(uid) { mutableIntStateOf(0) }
@@ -568,6 +568,19 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         val numbersRef = db.collection("users").document(uid).collection("myNumbersData")
         hiddenListener = numbersRef.addSnapshotListener { snap, _ ->
             if (snap != null) hidden = snap.documents.filter { it.getBoolean("hidden") == true }.map { it.id }.toSet()
+        }
+    }
+
+    LaunchedEffect(isActive) {
+        if (isActive) {
+            val savedProvider = prefs.getString("numberProvider", "Phonyva") ?: "Phonyva"
+            if (savedProvider != provider) {
+                provider = savedProvider
+                selectedNumber = 0
+                otp = ""
+                numbers = emptyList()
+                loadNumbers()
+            }
         }
     }
 
@@ -918,7 +931,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 listOf("Phonyva", "UnixSMS").forEach { source ->
                     FilterChip(selected = provider == source, onClick = {
                         provider = source
-                        prefs.edit().putString("ig_number_provider", source).apply()
+                        prefs.edit().putString("numberProvider", source).apply()
                         selectedNumber = 0; otp = ""; numbers = emptyList()
                         try {
                             val cache = org.json.JSONArray(prefs.getString("ig_numbers_$source", "[]"))
