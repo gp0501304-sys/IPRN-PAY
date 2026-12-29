@@ -1,0 +1,54 @@
+name: Build isolated VirtualApp compatibility APK
+
+on:
+  push:
+    branches:
+      - "test/virtualapp-ig-create"
+    paths:
+      - ".github/workflows/virtualapp-engine-test.yml"
+      - "docs/VIRTUALAPP_IG_CREATE_TEST.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-virtualapp-test-host:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout IPRN PAY test branch
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned VirtualApp engine
+        uses: actions/checkout@v4
+        with:
+          repository: ISEKHON/VirtualApp
+          ref: b3c634ad7941765df3da84a207aca94b7861afae
+          path: virtualapp
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;30.0.0" "ndk;21.4.7075529"
+
+      - name: Build isolated VirtualApp host APK
+        working-directory: virtualapp
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload VirtualApp test APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: VirtualApp-compatibility-test
+          path: virtualapp/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
