@@ -230,6 +230,16 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         mutableStateOf(igUrlPrefs.getString("default_url", IG_CREATE_HOME) ?: IG_CREATE_HOME)
     }
     var urlInput by remember { mutableStateOf(defaultIgUrl) }
+    val savedIgUrls = remember(uid) {
+        val stored = runCatching {
+            val array = org.json.JSONArray(igUrlPrefs.getString("saved_urls", "[]") ?: "[]")
+            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        }.getOrDefault(emptyList())
+        mutableStateListOf<String>().apply {
+            (listOf(defaultIgUrl) + stored).distinct().forEach { add(it) }
+        }
+    }
+    var showUrlManager by remember { mutableStateOf(false) }
     var showChangeUrl by remember { mutableStateOf(false) }
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
@@ -699,10 +709,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp))
             }
             TextButton(
-                onClick = { urlInput = defaultIgUrl; showChangeUrl = true },
+                onClick = { urlInput = ""; showUrlManager = true },
                 contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
             ) {
-                Text("CHANGE URL", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text("URLS", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
             Box {
@@ -895,12 +905,17 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
         }
 
-    if (showChangeUrl) {
+    if (showUrlManager) {
         AlertDialog(
-            onDismissRequest = { showChangeUrl = false },
-            title = { Text("CHANGE IG CREATE URL") },
+            onDismissRequest = { showUrlManager = false },
+            title = { Text("IG CREATE WEBSITE URLS") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Add websites, open any saved URL, or choose which one opens by default.",
+                        fontSize = 11.sp, color = Color(0xFF60738D))
                     OutlinedTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
@@ -909,33 +924,69 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("This URL will open in the current tab and become the default for new tabs and future app sessions.",
-                        fontSize = 11.sp, color = Color(0xFF60738D))
+                    Button(
+                        onClick = {
+                            val entered = urlInput.trim()
+                            val normalized = if (entered.startsWith("http://", true) || entered.startsWith("https://", true))
+                                entered else "https://$entered"
+                            val valid = runCatching {
+                                val parsed = android.net.Uri.parse(normalized)
+                                !parsed.host.isNullOrBlank() && parsed.scheme in listOf("http", "https")
+                            }.getOrDefault(false)
+                            if (!valid) {
+                                Toast.makeText(context, "Enter a valid website URL", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (normalized !in savedIgUrls) savedIgUrls.add(normalized)
+                                igUrlPrefs.edit().putString("saved_urls",
+                                    org.json.JSONArray(savedIgUrls.toList()).toString()).apply()
+                                urlInput = ""
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ADD URL") }
+                    Divider()
+                    savedIgUrls.toList().forEach { savedUrl ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(Color(0xFFEAF1FA), RoundedCornerShape(9.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(savedUrl, color = Color(0xFF17365E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    defaultIgUrl = savedUrl
+                                    igUrlPrefs.edit().putString("default_url", savedUrl)
+                                        .putString("saved_urls", org.json.JSONArray(savedIgUrls.toList()).toString()).apply()
+                                    tabLastUrls[selectedTab] = savedUrl
+                                    webViews[selectedTab]?.loadUrl(savedUrl)
+                                    navigationRevision++
+                                    showUrlManager = false
+                                }) { Text("OPEN") }
+                                TextButton(onClick = {
+                                    defaultIgUrl = savedUrl
+                                    igUrlPrefs.edit().putString("default_url", savedUrl)
+                                        .putString("saved_urls", org.json.JSONArray(savedIgUrls.toList()).toString()).apply()
+                                }) { Text(if (defaultIgUrl == savedUrl) "DEFAULT ✓" else "SET DEFAULT") }
+                                TextButton(
+                                    enabled = savedIgUrls.size > 1,
+                                    onClick = {
+                                        savedIgUrls.remove(savedUrl)
+                                        igUrlPrefs.edit().putString("saved_urls",
+                                            org.json.JSONArray(savedIgUrls.toList()).toString()).apply()
+                                        if (defaultIgUrl == savedUrl) {
+                                            defaultIgUrl = savedIgUrls.first()
+                                            igUrlPrefs.edit().putString("default_url", defaultIgUrl).apply()
+                                        }
+                                    }
+                                ) { Text("DELETE", color = Color(0xFFB3261E)) }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val entered = urlInput.trim()
-                    val normalized = if (entered.startsWith("http://", true) || entered.startsWith("https://", true))
-                        entered else "https://$entered"
-                    val valid = runCatching {
-                        val parsed = android.net.Uri.parse(normalized)
-                        !parsed.host.isNullOrBlank() && parsed.scheme in listOf("http", "https")
-                    }.getOrDefault(false)
-                    if (!valid) {
-                        Toast.makeText(context, "Enter a valid website URL", Toast.LENGTH_SHORT).show()
-                    } else {
-                        defaultIgUrl = normalized
-                        igUrlPrefs.edit().putString("default_url", normalized).apply()
-                        tabLastUrls[selectedTab] = normalized
-                        webViews[selectedTab]?.loadUrl(normalized)
-                        navigationRevision++
-                        showChangeUrl = false
-                    }
-                }) { Text("SAVE & OPEN") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showChangeUrl = false }) { Text("CANCEL") }
+                TextButton(onClick = { showUrlManager = false }) { Text("DONE") }
             }
         )
     }
