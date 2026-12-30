@@ -608,7 +608,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                     }
                     otp = match
                 } catch (_: Exception) { }
-                delay(15000)
+                delay(3000)
             }
         }
     }
