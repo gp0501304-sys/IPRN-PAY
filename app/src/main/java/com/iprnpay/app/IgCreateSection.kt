@@ -225,6 +225,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val scope = rememberCoroutineScope()
     val db = remember { FirebaseFirestore.getInstance() }
     val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
+    val igUrlPrefs = remember(uid) { context.getSharedPreferences("iprn_ig_create_url_$uid", Context.MODE_PRIVATE) }
+    var defaultIgUrl by remember(uid) {
+        mutableStateOf(igUrlPrefs.getString("default_url", IG_CREATE_HOME) ?: IG_CREATE_HOME)
+    }
+    var urlInput by remember { mutableStateOf(defaultIgUrl) }
+    var showChangeUrl by remember { mutableStateOf(false) }
     val tabs = remember { mutableStateListOf(1) }
     var selectedTab by remember { mutableIntStateOf(1) }
     val webViews = remember { mutableStateMapOf<Int, WebView>() }
@@ -238,7 +244,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
         put(1, webPresets.first())
     } }
     val tabLastUrls = remember { mutableStateMapOf<Int, String>().apply {
-        put(1, IG_CREATE_HOME)
+        put(1, defaultIgUrl)
     } }
     val tabDetectedDevices = remember { mutableStateMapOf<Int, String>().apply {
         put(1, "Detecting")
@@ -662,7 +668,7 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 val next = (1..IG_CREATE_MAX_TABS).firstOrNull { it !in tabs } ?: return@IconButton
                 tabProfiles[next] = "iprn_ig_${UUID.randomUUID()}"
                 tabPresets[next] = webPresets.first()
-                tabLastUrls[next] = IG_CREATE_HOME
+                tabLastUrls[next] = defaultIgUrl
                 tabDetectedDevices[next] = "Detecting"
                 tabPrivacy[next] = IgPrivacySettings()
                 tabs.add(next); selectedTab = next
@@ -691,6 +697,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             }
             IconButton(onClick = { activeWebView?.reload() }, enabled = activeWebView != null, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Default.Refresh, "Refresh page", tint = Color.White, modifier = Modifier.size(15.dp))
+            }
+            TextButton(
+                onClick = { urlInput = defaultIgUrl; showChangeUrl = true },
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+            ) {
+                Text("CHANGE URL", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
             Box {
@@ -883,6 +895,50 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             if (apiMessage.isNotBlank()) Text(apiMessage, color = Color(0xFF9CB4D4), fontSize = 9.sp, maxLines = 1)
         }
 
+    if (showChangeUrl) {
+        AlertDialog(
+            onDismissRequest = { showChangeUrl = false },
+            title = { Text("CHANGE IG CREATE URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Website URL") },
+                        placeholder = { Text("https://example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("This URL will open in the current tab and become the default for new tabs and future app sessions.",
+                        fontSize = 11.sp, color = Color(0xFF60738D))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val entered = urlInput.trim()
+                    val normalized = if (entered.startsWith("http://", true) || entered.startsWith("https://", true))
+                        entered else "https://$entered"
+                    val valid = runCatching {
+                        val parsed = android.net.Uri.parse(normalized)
+                        !parsed.host.isNullOrBlank() && parsed.scheme in listOf("http", "https")
+                    }.getOrDefault(false)
+                    if (!valid) {
+                        Toast.makeText(context, "Enter a valid website URL", Toast.LENGTH_SHORT).show()
+                    } else {
+                        defaultIgUrl = normalized
+                        igUrlPrefs.edit().putString("default_url", normalized).apply()
+                        tabLastUrls[selectedTab] = normalized
+                        webViews[selectedTab]?.loadUrl(normalized)
+                        navigationRevision++
+                        showChangeUrl = false
+                    }
+                }) { Text("SAVE & OPEN") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangeUrl = false }) { Text("CANCEL") }
+            }
+        )
+    }
     if (showProfilePicker) {
         AlertDialog(
             onDismissRequest = { showProfilePicker = false },
