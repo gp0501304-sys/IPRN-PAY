@@ -226,6 +226,10 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
     val db = remember { FirebaseFirestore.getInstance() }
     val prefs = remember(uid) { context.getSharedPreferences("iprn_my_numbers_$uid", Context.MODE_PRIVATE) }
     val igUrlPrefs = remember(uid) { context.getSharedPreferences("iprn_ig_create_url_$uid", Context.MODE_PRIVATE) }
+    val proxyAppPrefs = remember(uid) { context.getSharedPreferences("iprn_ig_proxy_app_$uid", Context.MODE_PRIVATE) }
+    var proxyPackageName by remember(uid) { mutableStateOf(proxyAppPrefs.getString("package_name", "com.hproxy.app") ?: "com.hproxy.app") }
+    var proxyPackageInput by remember(uid) { mutableStateOf(proxyPackageName) }
+    var showProxyAppSettings by remember { mutableStateOf(false) }
     var defaultIgUrl by remember(uid) {
         mutableStateOf(igUrlPrefs.getString("default_url", IG_CREATE_HOME) ?: IG_CREATE_HOME)
     }
@@ -714,6 +718,12 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             ) {
                 Text("URLS", color = Color(0xFFFFD36A), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             }
+            TextButton(
+                onClick = { proxyPackageInput = proxyPackageName; showProxyAppSettings = true },
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+            ) {
+                Text("PROXY APP", color = Color(0xFF7DE7C2), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
             Spacer(Modifier.weight(1f))
             Box {
                 TextButton(onClick = { showToolsMenu = true },
@@ -799,15 +809,18 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
                 // Floating launcher over the bottom-right of the webpage.
                 Button(
                     onClick = {
-                        val launchIntent = context.packageManager.getLaunchIntentForPackage("com.realproxy.connect")
-                        if (launchIntent != null) context.startActivity(launchIntent)
-                        else Toast.makeText(context, "Real Proxy app is not installed.", Toast.LENGTH_SHORT).show()
+                        val packageName = proxyPackageName.trim()
+                        val launchIntent = runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull()
+                        if (launchIntent != null) {
+                            runCatching { context.startActivity(launchIntent) }
+                                .onFailure { Toast.makeText(context, "Could not open $packageName.", Toast.LENGTH_SHORT).show() }
+                        } else Toast.makeText(context, "Proxy app ($packageName) is not installed or has no launcher activity.", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00A884), contentColor = Color.White),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-                ) { Text("OPEN REAL PROXY", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("OPEN PROXY", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
 
         Column(Modifier.fillMaxWidth().background(
@@ -987,6 +1000,44 @@ internal fun IgCreateSection(uid: String, isAdmin: Boolean, isActive: Boolean) {
             },
             confirmButton = {
                 TextButton(onClick = { showUrlManager = false }) { Text("DONE") }
+            }
+        )
+    }
+    if (showProxyAppSettings) {
+        AlertDialog(
+            onDismissRequest = { showProxyAppSettings = false },
+            title = { Text("PROXY APP PACKAGE") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the Android package name of the app launched by OPEN PROXY.",
+                        fontSize = 11.sp, color = Color(0xFF60738D))
+                    OutlinedTextField(
+                        value = proxyPackageInput,
+                        onValueChange = { proxyPackageInput = it.trim() },
+                        label = { Text("App package name") },
+                        placeholder = { Text("com.hproxy.app") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Default: com.hproxy.app", fontSize = 10.sp, color = Color(0xFF60738D))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val candidate = proxyPackageInput.trim()
+                    val valid = candidate.matches(Regex("[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+"))
+                    if (!valid) {
+                        Toast.makeText(context, "Enter a valid Android package name.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        proxyPackageName = candidate
+                        proxyAppPrefs.edit().putString("package_name", candidate).apply()
+                        showProxyAppSettings = false
+                        Toast.makeText(context, "Proxy app saved.", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("SAVE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProxyAppSettings = false }) { Text("CANCEL") }
             }
         )
     }
